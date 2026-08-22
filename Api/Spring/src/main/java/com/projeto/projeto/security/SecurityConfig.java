@@ -18,9 +18,11 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final ServiceApiKeyFilter serviceApiKeyFilter;
 
-    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter) {
+    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter, ServiceApiKeyFilter serviceApiKeyFilter) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+        this.serviceApiKeyFilter = serviceApiKeyFilter;
     }
 
     @Bean
@@ -46,17 +48,21 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                                 "/error",
+                                "/ping",
                                 "/api/auth/**",
-                                "/api/motoristas/auth/**",
-                                "/api/integration/whatsapp/**"
+                                "/api/motoristas/auth/**"
                         ).permitAll()
                         // Cadastro publico (onboarding): empresa, motorista e paciente se autocadastram
                         // como PENDENTE_APROVACAO; aprovacao exige autenticacao (ver *Controller).
                         .requestMatchers(HttpMethod.POST, "/api/empresas", "/api/motoristas", "/api/pacientes")
                         .permitAll()
+                        // /api/integration/whatsapp/** NAO e permitAll: exige X-API-Key
+                        // (ServiceApiKeyFilter), ja que quem chama e o microservico Baileys, nao um
+                        // usuario com JWT.
                         .anyRequest().authenticated()
                 )
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(serviceApiKeyFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }

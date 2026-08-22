@@ -5,8 +5,26 @@
 > Para o modelo de dados completo e a arquitetura, ver [SCHEMA_E_ARQUITETURA_NEXTTRIP.md](SCHEMA_E_ARQUITETURA_NEXTTRIP.md).
 
 - **Base URL (dev local):** `http://localhost:8080`
+- **Base URL (rede local):** `http://<ip-da-maquina>:8080` (ex.: `http://172.31.6.52:8080`) — para testar de outro computador na mesma rede
 - **Formato:** JSON (`Content-Type: application/json`)
 - **Autenticação:** JWT Bearer (`Authorization: Bearer <token>`), dois emissores distintos (ver seção abaixo)
+
+---
+
+## 0. Health Check
+
+### `GET /ping`
+**Público.** Não requer autenticação — serve para testar se a API está no ar e alcançável (inclusive de outra máquina na rede).
+
+```bash
+curl http://localhost:8080/ping
+# ou de outro computador na mesma rede:
+curl http://172.31.6.52:8080/ping
+```
+
+```json
+{ "status": "ok", "servico": "nextrip-api", "timestamp": "2026-08-22T14:38:00.79" }
+```
 
 ---
 
@@ -150,7 +168,97 @@ curl -X POST http://localhost:8080/api/pacientes \
 
 ---
 
-## 6. Isolamento multi-tenant (como funciona por baixo)
+## 6. Catálogos (locais, pontos de tratamento, horários, veículos)
+
+Recursos globais/compartilhados (não são tenant-scoped — ver seção 8 abaixo). Cadastro exige `SUPER_ADMIN`, exceto veículos, cadastrados pelo próprio motorista.
+
+| Método | Rota | Quem pode | Notas |
+| :--- | :--- | :--- | :--- |
+| `POST` `/GET` | `/api/locais` | `SUPER_ADMIN` cadastra; qualquer autenticado lista | pontos de embarque/origem |
+| `POST` `/GET` | `/api/pontos-tratamento` | `SUPER_ADMIN` cadastra; qualquer autenticado lista | destinos de saúde (`tipoUnidade`: `HOSPITAL_GERAL`\|`HEMODIALISE`\|`ONCOLOGIA`\|`POLICLINICA_REGIONAL`\|`REABILITACAO`\|`OUTRO`) |
+| `POST` `/GET` | `/api/horarios` | `SUPER_ADMIN` cadastra; qualquer autenticado lista | turnos (`turno`: `MATUTINO`\|`VESPERTINO`\|`NOTURNO`) |
+| `POST` `/GET` | `/api/veiculos` | Motorista autenticado cadastra (vira `veiculoPadrao` dele); qualquer autenticado lista | `tipoVeiculo`: `CARRO_PASSEIO`\|`VAN`\|`MICRO_ONIBUS`\|`ONIBUS`\|`AMBULANCIA_ELETIVA` |
+
+---
+
+## 7. Viagens e Atendimentos (motor de alocação, código de embarque, cobrança/repasse)
+
+### Viagens
+
+| Método | Rota | Quem pode |
+| :--- | :--- | :--- |
+| `POST` | `/api/viagens` | `SUPER_ADMIN` — dispatch/logística é função da plataforma, não de uma empresa |
+| `GET` | `/api/viagens?data=YYYY-MM-DD` | Qualquer autenticado |
+| `GET` | `/api/viagens/{id}` | Qualquer autenticado |
+| `PATCH` | `/api/viagens/{id}/iniciar` | Motorista dono da viagem — `PROGRAMADA → EM_ANDAMENTO` |
+| `PATCH` | `/api/viagens/{id}/finalizar` | Motorista dono da viagem — `→ CONCLUIDA` |
+| `GET` | `/api/motoristas/me/viagens?data=` | Motorista autenticado (default: hoje) |
+
+`ViagemCreateRequest`: `dataViagem`, `horarioId`, `motoristaId`, `veiculoId`, `localOrigemId`, `pontoTratamentoDestinoId`. `vagasTotais` é copiado da capacidade do veículo; `codigoViagem` é gerado (`VG-YYYYMMDD-####`).
+
+### Atendimentos (embarque de um paciente numa viagem)
+
+| Método | Rota | Quem pode |
+| :--- | :--- | :--- |
+| `POST` | `/api/viagens/{viagemId}/passageiros` | Usuário da mesma empresa do paciente (ou `SUPER_ADMIN`) — aloca o paciente, calcula valores, gera código |
+| `GET` | `/api/viagens/{viagemId}/passageiros` | Motorista dono da viagem (**sem o código**, ver abaixo); usuário vê só passageiros da própria empresa; `SUPER_ADMIN` vê todos |
+| `PATCH` | `/api/viagens/{viagemId}/passageiros/{atendimentoId}/validar-embarque` | Motorista dono da viagem — body `{"codigo": "..."}` |
+| `PATCH` | `/api/viagens/{viagemId}/passageiros/{atendimentoId}/marcar-falta` | Motorista dono da viagem |
+| `GET` | `/api/motoristas/me/ganhos` | Motorista autenticado — soma `valorRepasseMotorista` dos embarques confirmados |
+
+**Por segurança, o motorista nunca vê o `codigoEmbarque` pronto** na listagem — ele precisa digitar o código que o paciente informa verbalmente em `/validar-embarque`. Usuários da empresa (que fizeram a alocação, para repassar ao paciente) veem o código normalmente.
+
+**Cálculo de valores** (feito uma vez, no momento da alocação, e congelado no `atendimento` — nunca recalculado depois):
+```
+valorCobradoEmpresa   = empresa.valorPadraoRepasseMotorista
+valorRepasseMotorista = valorCobradoEmpresa × (1 − empresa.percentualComissaoPlataforma / 100)
+```
+
+```bash
+# Aloca a paciente 2 na viagem 1
+curl -X POST http://localhost:8080/api/viagens/1/passageiros \
+  -H "Content-Type: application/json" -H "Authorization: Bearer $GESTORA_TOKEN" \
+  -d '{"pacienteId":2}'
+
+# Motorista valida o embarque com o codigo que o paciente informou
+curl -X PATCH http://localhost:8080/api/viagens/1/passageiros/1/validar-embarque \
+  -H "Content-Type: application/json" -H "Authorization: Bearer $MOTORISTA_TOKEN" \
+  -d '{"codigo":"SXM7NR"}'
+```
+
+---
+
+## 8. Integração WhatsApp (Baileys) — API de serviço
+
+O microserviço Baileys (Node.js, separado deste projeto) fala com o Spring por aqui. **Não usa JWT** — usa uma chave de serviço fixa, porque o bot não é `usuario` nem `motorista`.
+
+- **Header obrigatório:** `X-API-Key: <integration.whatsapp.api-key>` (configurado em `application.yaml`, sobrescrevível via `WHATSAPP_INTEGRATION_API_KEY`)
+- Requisição sem a chave (ou com a chave errada) em qualquer rota `/api/integration/whatsapp/**` é rejeitada antes de chegar no controller.
+
+| Método | Rota | Função |
+| :--- | :--- | :--- |
+| `GET` | `/api/integration/whatsapp/canal?numero=<numeroWhatsapp>` | Resolve qual empresa é dona do número que recebeu a mensagem |
+| `GET` | `/api/integration/whatsapp/pacientes/status?telefone=&empresaId=` | Status do paciente **nessa empresa especificamente** — ver valores abaixo |
+| `POST` | `/api/integration/whatsapp/solicitar-transporte` | Tenta alocar o paciente numa viagem compatível (mesma data/destino/turno com vaga); se não achar, cria uma `SolicitacaoTransporte` pendente |
+
+**`GET /pacientes/status`** retorna um destes em `status`:
+- `NAO_CADASTRADO` — bot deve mandar link de pré-cadastro (com `empresaId` já travado no número contatado)
+- `CADASTRADO_OUTRA_EMPRESA` — telefone já é paciente de outra empresa; bot deve avisar e não deixar prosseguir
+- `PENDENTE_APROVACAO` / `APROVADO` / `REJEITADO` / `BLOQUEADO` — status real do cadastro nessa empresa
+
+**`POST /solicitar-transporte`** — body `SolicitarTransporteRequest`: `telefonePaciente`, `pontoTratamentoDestinoId`, `dataPretendida`, `turnoPretendido`. Resposta:
+- `alocado: true` → `codigoEmbarque`, `viagemId`, `dataViagem`, `horarioSaida`, `motoristaNome`, `veiculoPlaca` prontos para a mensagem de confirmação
+- `alocado: false` → `solicitacaoId` (entrou na fila, a equipe aloca manualmente depois)
+
+```bash
+curl -X POST http://localhost:8080/api/integration/whatsapp/solicitar-transporte \
+  -H "Content-Type: application/json" -H "X-API-Key: dev-integration-key-TROCAR-EM-PRODUCAO" \
+  -d '{"telefonePaciente":"5575988887777","pontoTratamentoDestinoId":1,"dataPretendida":"2026-08-25","turnoPretendido":"MATUTINO"}'
+```
+
+---
+
+## 9. Isolamento multi-tenant (como funciona por baixo)
 
 Todo endpoint protegido resolve o `AuthenticatedPrincipal` (id, tipo, perfil, empresaId) a partir do JWT e passa por um `TenantGuard` central:
 
@@ -158,11 +266,11 @@ Todo endpoint protegido resolve o `AuthenticatedPrincipal` (id, tipo, perfil, em
 - `requireSameEmpresaOrSuperAdmin(principal, empresaId)` — usuário só acessa recursos da própria empresa; `SUPER_ADMIN` acessa qualquer uma.
 - `requireMotorista` — só token de motorista.
 
-Isso é aplicado nos controllers (`EmpresaController`, `UsuarioController`, `PacienteController`), nunca deixado para o cliente decidir. Testado manualmente: uma `ADMIN_EMPRESA` de uma empresa não enxerga nem consegue aprovar paciente de outra empresa (`403`).
+Isso é aplicado em todos os controllers que expõem dado sensível a tenant (`EmpresaController`, `UsuarioController`, `PacienteController`, `AtendimentoController`), nunca deixado para o cliente decidir. Testado manualmente de ponta a ponta: uma `ADMIN_EMPRESA` de uma empresa não enxerga nem consegue aprovar paciente de outra empresa (`403`); o motorista nunca vê o código de embarque pronto; o bot do WhatsApp não consegue alocar transporte para um telefone cadastrado em outra empresa.
 
 ---
 
-## 7. Erros
+## 10. Erros
 
 Erros de negócio usam `ResponseStatusException` e retornam o corpo padrão do Spring Boot:
 
@@ -172,14 +280,14 @@ Erros de negócio usam `ResponseStatusException` e retornam o corpo padrão do S
 
 | Status | Quando |
 | :--- | :--- |
-| `400` | validação de payload (`@Valid`) ou enum inválido (`tipo`, `perfil`) |
+| `400` | validação de payload (`@Valid`) ou enum inválido (`tipo`, `perfil`, `turno`...) |
 | `401` | credenciais inválidas no login |
-| `403` | conta inativa/bloqueada/não aprovada, ou tentativa de acessar recurso de outra empresa |
+| `403` | conta inativa/bloqueada/não aprovada, sem API key válida (integração WhatsApp), ou tentativa de acessar recurso de outra empresa/viagem |
 | `404` | recurso não encontrado |
-| `409` | conflito de unicidade (CNPJ, e-mail, CPF, telefone já cadastrados) |
+| `409` | conflito de unicidade (CNPJ, e-mail, CPF, placa, telefone já cadastrados) ou de estado (viagem sem vaga, motorista não aprovado) |
 
 ---
 
-## 8. Ainda não implementado
+## 11. Ainda não implementado
 
-Endpoints de `viagens`, `atendimentos` (motor de alocação, código de embarque, cobrança/repasse por passageiro), painel do motorista (validar embarque, marcar falta, "meus ganhos"), rate limiting (Bucket4j) e o microserviço Baileys — ver seção "Próximos Passos" do [SCHEMA_E_ARQUITETURA_NEXTTRIP.md](SCHEMA_E_ARQUITETURA_NEXTTRIP.md).
+Rate limiting (Bucket4j), o microserviço Baileys em si (Node.js — este projeto só expõe a API que ele vai consumir, ver seção 8), frontends web (dashboard da empresa, painel do motorista, portal do paciente) e o job de fechamento periódico de `faturas_empresa`/`repasses_motorista` (hoje "meus ganhos" é uma soma ao vivo, não um lote fechado) — ver seção "Próximos Passos" do [SCHEMA_E_ARQUITETURA_NEXTTRIP.md](SCHEMA_E_ARQUITETURA_NEXTTRIP.md).

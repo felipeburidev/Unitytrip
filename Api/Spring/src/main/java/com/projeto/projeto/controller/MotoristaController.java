@@ -1,13 +1,19 @@
 package com.projeto.projeto.controller;
 
 import com.projeto.projeto.crypto.CpfCryptoService;
+import com.projeto.projeto.dto.GanhosResponse;
 import com.projeto.projeto.dto.MotoristaCreateRequest;
 import com.projeto.projeto.dto.MotoristaResponse;
+import com.projeto.projeto.dto.ViagemResponse;
+import com.projeto.projeto.model.Atendimento;
 import com.projeto.projeto.model.Motorista;
 import com.projeto.projeto.model.enums.MotoristaStatusAprovacao;
 import com.projeto.projeto.model.enums.MotoristaStatusDisponibilidade;
+import com.projeto.projeto.model.enums.StatusEmbarque;
+import com.projeto.projeto.repository.AtendimentoRepository;
 import com.projeto.projeto.repository.MotoristaRepository;
 import com.projeto.projeto.repository.UsuarioRepository;
+import com.projeto.projeto.repository.ViagemRepository;
 import com.projeto.projeto.security.AuthenticatedPrincipal;
 import com.projeto.projeto.security.TenantGuard;
 import jakarta.validation.Valid;
@@ -21,9 +27,12 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
@@ -32,15 +41,20 @@ public class MotoristaController {
 
     private final MotoristaRepository motoristaRepository;
     private final UsuarioRepository usuarioRepository;
+    private final ViagemRepository viagemRepository;
+    private final AtendimentoRepository atendimentoRepository;
     private final PasswordEncoder passwordEncoder;
     private final CpfCryptoService cpfCryptoService;
     private final TenantGuard tenantGuard;
 
     public MotoristaController(MotoristaRepository motoristaRepository, UsuarioRepository usuarioRepository,
+                                ViagemRepository viagemRepository, AtendimentoRepository atendimentoRepository,
                                 PasswordEncoder passwordEncoder, CpfCryptoService cpfCryptoService,
                                 TenantGuard tenantGuard) {
         this.motoristaRepository = motoristaRepository;
         this.usuarioRepository = usuarioRepository;
+        this.viagemRepository = viagemRepository;
+        this.atendimentoRepository = atendimentoRepository;
         this.passwordEncoder = passwordEncoder;
         this.cpfCryptoService = cpfCryptoService;
         this.tenantGuard = tenantGuard;
@@ -86,6 +100,27 @@ public class MotoristaController {
         Motorista motorista = motoristaRepository.findById(principal.id())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Motorista nao encontrado"));
         return toResponse(motorista);
+    }
+
+    @GetMapping("/me/viagens")
+    public List<ViagemResponse> minhasViagens(@RequestParam(required = false) LocalDate data,
+                                                @AuthenticationPrincipal AuthenticatedPrincipal principal) {
+        tenantGuard.requireMotorista(principal);
+        LocalDate alvo = data != null ? data : LocalDate.now();
+        return viagemRepository.findByMotoristaIdAndDataViagem(principal.id(), alvo).stream()
+                .map(ViagemController::toResponse)
+                .toList();
+    }
+
+    @GetMapping("/me/ganhos")
+    public GanhosResponse meusGanhos(@AuthenticationPrincipal AuthenticatedPrincipal principal) {
+        tenantGuard.requireMotorista(principal);
+        List<Atendimento> embarcados = atendimentoRepository
+                .findByValidadoPorIdAndStatusEmbarque(principal.id(), StatusEmbarque.EMBARCADO);
+        BigDecimal total = embarcados.stream()
+                .map(Atendimento::getValorRepasseMotorista)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new GanhosResponse(embarcados.size(), total);
     }
 
     @PatchMapping("/{id}/aprovar")

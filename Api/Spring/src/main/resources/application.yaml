@@ -36,3 +36,10 @@ rate-limiting:
   ip-capacity: 60
   user-capacity: 120
   bot-capacity: 10
+
+# Chave de servico usada pelo microservico Baileys (Node.js) para chamar
+# /api/integration/whatsapp/** — nao e JWT, o bot nao e usuario nem motorista.
+# Trocar em producao e configurar o mesmo valor no .env do Bot/.
+integration:
+  whatsapp:
+    api-key: ${WHATSAPP_INTEGRATION_API_KEY:dev-integration-key-TROCAR-EM-PRODUCAO}
