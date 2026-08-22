@@ -682,14 +682,18 @@ CREATE TABLE IF NOT EXISTS whatsapp_canais_empresa (
 
 Diferente do modelo antigo (1 número único da NextTrip), **cada empresa tem seu próprio número/instância de WhatsApp**. O microserviço Node.js precisa gerenciar **N sockets Baileys simultâneos**, um por empresa ativa (`whatsapp_canais_empresa.status_conexao = 'CONECTADO'`), não um processo único.
 
-### 8.1. Arquitetura do microserviço
+### 8.1. Arquitetura do microserviço — ⏳ pendente (Node.js ainda não criado)
 
 - Um **gerenciador de sessões** mantém um mapa `session_id -> socket Baileys` em memória (ex.: um `Map` process-wide, ou um worker por sessão se o volume justificar).
 - Ao ligar uma nova empresa: `POST /whatsapp/sessoes` cria a sessão, gera o par QR (mostrado no painel admin daquela empresa para escanear), e ao conectar grava `numero_whatsapp` + `status_conexao = 'CONECTADO'` via callback para o Spring (`PUT /api/integration/whatsapp/canais/{empresaId}`).
 - Cada mensagem recebida chega ao Node já **etiquetada com o `session_id`** de qual socket a recebeu — é esse `session_id` (não o número do paciente) que resolve a `empresa_id` de contexto.
 - Credenciais de sessão do Baileys (auth state) ficam em disco/volume próprio do microserviço (uma pasta por `session_id`), **nunca no MySQL** — são segredos de sessão do WhatsApp, não dado de negócio.
 
-### 8.2. Fluxo de mensagem recebida
+### 8.2. Fluxo de mensagem recebida — API já implementada no Spring
+
+> ✅ **Implementado.** O lado Spring desta integração já existe e foi testado de ponta a ponta (`WhatsAppIntegrationController`, `ServiceApiKeyFilter`) — ver [API.md](API.md#8-integração-whatsapp-baileys--api-de-serviço) para o contrato completo. O que falta é só o lado Node/Baileys em si (seção 8.1/8.3, ainda não construído).
+>
+> Autenticação: **não é JWT** — o bot não é `usuario` nem `motorista`. Toda chamada em `/api/integration/whatsapp/**` exige header `X-API-Key` (valor em `integration.whatsapp.api-key`, sobrescrevível via `WHATSAPP_INTEGRATION_API_KEY`). Sem a chave certa, `403` antes de chegar em qualquer controller.
 
 ```
 [Paciente manda mensagem para o nº da Empresa X]
@@ -698,26 +702,36 @@ Diferente do modelo antigo (1 número único da NextTrip), **cada empresa tem se
 [Node.js + Baileys — socket da sessão da Empresa X]
         │
         ├── 1. Sanitiza telefone do paciente (ex: '553199887766')
-        ├── 2. Aplica Rate Limit em memória/cache por telefone (anti-flood)
-        ├── 3. Chama API Spring:
-        │      GET /api/integration/whatsapp/paciente-status?tel=...&sessionId=...
-        │      (o Spring resolve sessionId -> empresa_id via whatsapp_canais_empresa)
+        ├── 2. Aplica Rate Limit em memória/cache por telefone (anti-flood) [pendente]
+        ├── 3. Chama API Spring (header X-API-Key):
+        │      GET /api/integration/whatsapp/canal?numero={numeroWhatsapp}
+        │      → resolve o session_id/numero que recebeu a mensagem para a empresa_id dona do canal
         │
-        ├── [Não cadastrado nessa empresa]:
+        │      GET /api/integration/whatsapp/pacientes/status?telefone=...&empresaId=...
+        │      → NAO_CADASTRADO | CADASTRADO_OUTRA_EMPRESA | PENDENTE_APROVACAO | APROVADO | REJEITADO | BLOQUEADO
+        │
+        ├── [NAO_CADASTRADO]:
         │       Envia link de pré-cadastro com empresa_id já travada (vem do canal)
         │
-        ├── [Cadastrado em OUTRA empresa]:
+        ├── [CADASTRADO_OUTRA_EMPRESA]:
         │       Avisa que este número atende outra organização e orienta o
         │       paciente a procurar o WhatsApp correto (não deixa prosseguir)
         │
-        └── [Cadastrado e aprovado nesta empresa]:
-                Exibe menu dinâmico de viagens / confirmação
-                Recebe escolha -> POST /api/integration/whatsapp/confirmar-embarque
-                Backend calcula valor_cobrado_empresa / valor_repasse_motorista
-                Retorna mensagem com Código de Embarque (Ex: NX-4921)
+        └── [APROVADO]:
+                Bot pergunta destino/data/turno desejados
+                POST /api/integration/whatsapp/solicitar-transporte
+                {telefonePaciente, pontoTratamentoDestinoId, dataPretendida, turnoPretendido}
+                │
+                ├── [alocado: true]  → viagem compatível encontrada; atendimento criado com
+                │      status CONFIRMADO_WPP, valor_cobrado_empresa/valor_repasse_motorista já
+                │      calculados; responde codigoEmbarque + dados da viagem — bot manda a
+                │      mensagem de confirmação (Ex: "Seu código de embarque é: NX-4921")
+                │
+                └── [alocado: false] → nenhuma viagem com vaga agora; cria solicitacoes_transporte
+                       (status PENDENTE) para alocação manual depois pela equipe da empresa
 ```
 
-### 8.3. Provisionamento de uma nova empresa
+### 8.3. Provisionamento de uma nova empresa — ⏳ pendente (depende do 8.1)
 
 1. `SUPER_ADMIN` aprova a empresa (`empresas.status = 'ATIVA'`).
 2. Sistema cria a linha em `whatsapp_canais_empresa` (`status_conexao = 'AGUARDANDO_QR'`).
@@ -770,13 +784,24 @@ O `SUPER_ADMIN` (equipe NextTrip) tem uma visão adicional cross-tenant: aprova�
 
 ---
 
-## 11. Próximos Passos Recomendados
+## 11. Status de Implementação / Próximos Passos
 
-1. **Configurar o Spring Boot (`pom.xml` & `application.yaml`):**
-   - Adicionar dependências essenciais: `spring-boot-starter-data-jpa`, `spring-boot-starter-security`, `jjwt` (Java JWT), `bucket4j-core` (Rate Limit) e `spring-boot-starter-validation`.
-   - Configurar a conexão do MySQL.
-2. **Implementar as Entidades JPA e Repositórios**, com atenção especial ao filtro central de `empresa_id` (interceptor/aspect, não replicado manualmente por controller).
-3. **Desenvolver o Serviço de Criptografia LGPD (AES-256 e SHA-256) e Validação de Embarque.**
-4. **Desenvolver o Motor de Cobrança/Repasse** (cálculo de `valor_cobrado_empresa`/`valor_repasse_motorista` na alocação, e jobs de fechamento de `faturas_empresa`/`repasses_motorista`).
-5. **Criar a estrutura do Microserviço Baileys em Node.js** com suporte a múltiplas sessões simultâneas (uma por empresa), gerenciamento de QR de pareamento e roteamento de mensagens por `session_id` → `empresa_id`.
-6. **Construir os Frontends Web**: Dashboard da Empresa (seção 10), Painel do Motorista (seção 9) e painel cross-tenant do `SUPER_ADMIN`.
+### ✅ Feito
+
+1. **Spring Boot configurado** (`pom.xml`, `application.yaml`): `spring-boot-starter-data-jpa`, `spring-boot-starter-security`, `spring-boot-starter-validation`, `jjwt` (0.12.6) e conexão MySQL (`nextrip_claude`).
+2. **Entidades JPA + Repositórios** — as 20 tabelas do schema, 1:1. Filtro de `empresa_id` centralizado no `TenantGuard` (não replicado manualmente por controller) e usado em todo controller que expõe dado tenant-scoped.
+3. **Serviço de Criptografia LGPD** (`CpfCryptoService`): HMAC-SHA256 com pepper para `cpf_hash_sha256`, AES-256-GCM para `cpf_encrypted`, máscara para exibição. BCrypt (custo 12) para senhas de `usuarios`/`motoristas`.
+4. **Autenticação JWT** com dois emissores (`usuarios` tenant-scoped, `motoristas` universais) + chave de serviço (`X-API-Key`) separada para a integração WhatsApp.
+5. **CRUD completo com aprovação**: empresas, usuários, motoristas, pacientes — todos testados de ponta a ponta, incluindo isolamento de tenant (uma empresa não vê/aprova recurso de outra).
+6. **Catálogos**: locais, pontos de tratamento, horários, veículos.
+7. **Motor de Viagens/Atendimentos**: criação de viagem, alocação de paciente (`AtendimentoAllocationService`, único ponto que calcula `valor_cobrado_empresa`/`valor_repasse_motorista` e gera o código de embarque — usado tanto pelo CRUD quanto pela integração do bot), validação de embarque, marcar falta, iniciar/finalizar viagem, "meus ganhos" do motorista.
+8. **API de integração WhatsApp** (`/api/integration/whatsapp/**`, protegida por `X-API-Key`): resolução de empresa pelo canal, status do paciente (incluindo o caso de cadastro em empresa errada), e `solicitar-transporte` com alocação automática ou fila de espera.
+9. **`GET /ping`** público, para checagem de conectividade na rede.
+10. **[API.md](API.md)** com a referência completa de todos os endpoints acima.
+
+### ⏳ Pendente
+
+1. **Job de fechamento de `faturas_empresa`/`repasses_motorista`** — hoje "meus ganhos" é uma soma ao vivo dos `atendimentos` embarcados, não um lote fechado e pago.
+2. **Rate limiting** (Bucket4j) — por IP, por usuário autenticado e por telefone/WhatsApp.
+3. **Microserviço Baileys em Node.js** (seção 8.1/8.3): múltiplas sessões simultâneas (uma por empresa), QR de pareamento, e o bot conversacional em si consumindo a API do item 8 acima — que já está pronta e testada esperando por ele.
+4. **Frontends Web**: Dashboard da Empresa (seção 10), Painel do Motorista (seção 9), portal de auto-cadastro do paciente, e painel cross-tenant do `SUPER_ADMIN`.
