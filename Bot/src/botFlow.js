@@ -1,3 +1,4 @@
+import { config } from './config.js';
 import { statusPaciente, solicitarTransporte } from './springClient.js';
 
 function extrairTexto(msg) {
@@ -29,7 +30,7 @@ export async function tratarMensagem(sock, empresaId, msg) {
     if (status.status === 'NAO_CADASTRADO') {
         await sock.sendMessage(msg.key.remoteJid, {
             text: 'Ola! Nao encontramos seu cadastro. Faca seu pre-cadastro pelo portal: '
-                + `https://nextrip.exemplo.com/cadastro?empresa=${empresaId}&tel=${telefone}`,
+                + `${config.portalCadastroUrl}?empresa=${empresaId}&tel=${telefone}`,
         });
         return;
     }
