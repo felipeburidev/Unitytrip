@@ -1,0 +1,38 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: nextrip_claude
+
+  datasource:
+    url: jdbc:mysql://localhost:3306/nextrip_claude?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:12345678}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+        dialect: org.hibernate.dialect.MySQLDialect
+
+# Configurações de Segurança & JWT
+security:
+  jwt:
+    secret-key: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+    expiration-ms: 86400000 # 24 horas
+  crypto:
+    # Pepper aplicado junto ao CPF antes do HMAC-SHA256 (cpf_hash_sha256). Trocar em produção via env var.
+    cpf-hash-pepper: ${CPF_HASH_PEPPER:nextrip-claude-dev-pepper-TROCAR-EM-PRODUCAO}
+    # Chave AES-256 (32 bytes / 44 chars em Base64) para cpf_encrypted. Gerar uma nova para produção e nunca versionar.
+    cpf-aes-key-base64: ${CPF_AES_KEY_BASE64:olc5Th11gV9DUR2d1BBf7jXmtK16mC7X/sP9+AE91so=}
+
+# Configurações de Rate Limiting
+rate-limiting:
+  ip-capacity: 60
+  user-capacity: 120
+  bot-capacity: 10

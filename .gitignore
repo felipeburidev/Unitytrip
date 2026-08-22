@@ -1,0 +1,17 @@
+# IDE
+.vscode/
+.idea/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Node (microservico Baileys, quando existir)
+node_modules/
+npm-debug.log*
+.env
+.env.local
+
+# Logs diversos
+*.log
