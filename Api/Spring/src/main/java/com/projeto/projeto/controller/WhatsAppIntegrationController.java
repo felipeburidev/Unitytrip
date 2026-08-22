@@ -84,7 +84,10 @@ public class WhatsAppIntegrationController {
 
         Paciente paciente = pacienteOpt.get();
         if (!paciente.getEmpresa().getId().equals(empresaId)) {
-            return new PacienteStatusResponse("CADASTRADO_OUTRA_EMPRESA", null, null, paciente.getEmpresa().getId());
+            // Nao revela em qual empresa o telefone esta cadastrado de fato -- so confirma
+            // que nao e a empresa que perguntou. Vazar isso seria um canal de tenant
+            // cruzando fronteira (uma empresa descobrindo onde um telefone esta cadastrado).
+            return new PacienteStatusResponse("CADASTRADO_OUTRA_EMPRESA", null, null, null);
         }
 
         return new PacienteStatusResponse(

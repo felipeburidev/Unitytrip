@@ -109,9 +109,12 @@ public class EmpresaController {
 
     @GetMapping("/{id}")
     public EmpresaResponse buscar(@PathVariable Long id, @AuthenticationPrincipal AuthenticatedPrincipal principal) {
+        // Existencia checada antes do tenant, para bater com o padrao do resto da API
+        // (Paciente/Motorista/Viagem/Atendimento). Antes fazia o contrario (tenant primeiro,
+        // comparando o path id direto sem consultar o banco) e retornava 403 tambem para ID
+        // inexistente -- inconsistente com o resto dos controllers.
+        Empresa empresa = buscarOuFalhar(id);
         tenantGuard.requireSameEmpresaOrSuperAdmin(principal, id);
-        Empresa empresa = empresaRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Empresa nao encontrada"));
         return toResponse(empresa);
     }
 

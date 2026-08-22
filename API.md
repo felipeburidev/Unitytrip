@@ -82,7 +82,7 @@ Erros: `401` credenciais inválidas · `403` motorista ainda não aprovado pela 
 | `PATCH` | `/api/empresas/{id}/aprovar` | `SUPER_ADMIN` |
 | `PATCH` | `/api/empresas/{id}/suspender` | `SUPER_ADMIN` |
 
-> **`GET /{id}` com ID de outra empresa (ou inexistente) retorna `403`, não `404`.** A checagem de tenant (`TenantGuard.requireSameEmpresaOrSuperAdmin`) acontece *antes* da checagem de existência — de propósito: um usuário sem acesso não deve conseguir diferenciar "essa empresa existe mas não é sua" de "esse ID nem existe" (evita enumeração de IDs válidos). `SUPER_ADMIN` continua recebendo `404` normalmente para ID inexistente, já que para ele a checagem de tenant é sempre satisfeita.
+> **`GET /{id}`**: `404` se o ID não existe, `403` se existe mas é de outra empresa — mesmo padrão usado em `Pacientes`/`Motoristas`/`Viagens`/`Atendimentos` (existência checada antes do tenant).
 
 **`EmpresaCreateRequest`:**
 | Campo | Tipo | Obrigatório |
@@ -186,6 +186,14 @@ Recursos globais/compartilhados (não são tenant-scoped — ver seção 8 abaix
 | `POST` `/GET` | `/api/horarios` | `SUPER_ADMIN` cadastra; qualquer autenticado lista | turnos (`turno`: `MATUTINO`\|`VESPERTINO`\|`NOTURNO`) |
 | `POST` `/GET` | `/api/veiculos` | Motorista autenticado cadastra (vira `veiculoPadrao` dele); qualquer autenticado lista | `tipoVeiculo`: `CARRO_PASSEIO`\|`VAN`\|`MICRO_ONIBUS`\|`ONIBUS`\|`AMBULANCIA_ELETIVA` |
 
+**`LocalCreateRequest`:** `nome` (obrigatório), `cidade`/`estado` (obrigatórios), `endereco`/`bairro` (opcionais), `latitude`/`longitude` (decimal, opcionais), `pontoDeEncontroPadrao` (bool, opcional).
+
+**`PontoTratamentoCreateRequest`:** `nome`/`tipoUnidade`/`endereco`/`cidade`/`estado` (obrigatórios), `bairro`/`telefoneContato` (opcionais).
+
+**`HorarioCreateRequest`:** `nomeTurno` (string livre, ex.: `"Manhã"`), `turno` (enum, obrigatório), `horaSaida`/`horaRetornoEstimada` (obrigatórios, formato `HH:mm`).
+
+**`VeiculoCreateRequest`:** `placa`/`modelo`/`marca`/`tipoVeiculo` (obrigatórios), `capacidadePacientes` (obrigatório, inteiro positivo), `anoFabricacao` (opcional), `capacidadeCadeirantes`/`capacidadeMacas` (opcionais, default `0`), `possuiArCondicionado` (opcional, default `true`), `possuiAcessibilidade` (opcional, default `false`).
+
 ---
 
 ## 7. Viagens e Atendimentos (motor de alocação, código de embarque, cobrança/repasse)
@@ -288,8 +296,8 @@ Erros de negócio usam `ResponseStatusException` e retornam o corpo padrão do S
 | Status | Quando |
 | :--- | :--- |
 | `400` | validação de payload (`@Valid`) ou enum inválido (`tipo`, `perfil`, `turno`...) |
-| `401` | credenciais inválidas no login |
-| `403` | conta inativa/bloqueada/não aprovada, sem API key válida (integração WhatsApp), ou tentativa de acessar recurso de outra empresa/viagem |
+| `401` | credenciais inválidas no login, token JWT ausente/inválido, ou `X-API-Key` ausente/errada na integração WhatsApp |
+| `403` | conta inativa/bloqueada/não aprovada, ou tentativa de acessar recurso de outra empresa/viagem (autenticado, mas sem permissão) |
 | `404` | recurso não encontrado |
 | `409` | conflito de unicidade (CNPJ, e-mail, CPF, placa, telefone já cadastrados) ou de estado (viagem sem vaga, motorista não aprovado) |
 

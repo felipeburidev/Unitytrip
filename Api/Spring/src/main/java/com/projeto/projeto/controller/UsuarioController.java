@@ -59,8 +59,16 @@ public class UsuarioController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Empresa nao encontrada"));
 
         UsuarioPerfil perfil = parsePerfil(request.perfil());
-        if (perfil == UsuarioPerfil.SUPER_ADMIN && !tenantGuard.isSuperAdmin(principal)) {
+        boolean chamadorEhSuperAdmin = tenantGuard.isSuperAdmin(principal);
+        boolean chamadorEhAdminEmpresa = UsuarioPerfil.ADMIN_EMPRESA.name().equals(principal.perfil());
+
+        if (perfil == UsuarioPerfil.SUPER_ADMIN && !chamadorEhSuperAdmin) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Somente super admin pode criar outro super admin");
+        }
+        // Sem isso, OPERADOR/REGULADOR conseguiam se auto-promover (ou promover terceiros)
+        // a ADMIN_EMPRESA -- escalacao de privilegio dentro do proprio tenant.
+        if (perfil == UsuarioPerfil.ADMIN_EMPRESA && !chamadorEhSuperAdmin && !chamadorEhAdminEmpresa) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Somente ADMIN_EMPRESA ou super admin podem criar outro ADMIN_EMPRESA");
         }
 
         Usuario usuario = Usuario.builder()
