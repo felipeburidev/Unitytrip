@@ -40,6 +40,10 @@ export async function iniciarSessao(empresaId) {
         auth: state,
         logger,
         printQRInTerminal: false,
+        // O bot so atende paciente no privado -- ignorar grupos aqui evita que o
+        // Baileys tente descriptografar aquele volume de spam de grupo (que
+        // gerava erros "Bad MAC" e derrubava a sessao repetidamente).
+        shouldIgnoreJid: (jid) => jid.endsWith('@g.us'),
     });
     estado.sock = sock;
 
