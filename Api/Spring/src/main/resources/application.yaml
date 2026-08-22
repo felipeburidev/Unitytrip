@@ -37,9 +37,18 @@ rate-limiting:
   user-capacity: 120
   bot-capacity: 10
 
-# Chave de servico usada pelo microservico Baileys (Node.js) para chamar
-# /api/integration/whatsapp/** — nao e JWT, o bot nao e usuario nem motorista.
+# Chave de servico compartilhada com o microservico Baileys (Node.js) --
+# usada nos dois sentidos: o Bot manda essa chave em /api/integration/whatsapp/**
+# (nao e JWT, o bot nao e usuario nem motorista), e o Spring manda a mesma
+# chave quando chama o Bot (bot.service.url) para iniciar sessao/pegar o QR.
 # Trocar em producao e configurar o mesmo valor no .env do Bot/.
 integration:
   whatsapp:
     api-key: ${WHATSAPP_INTEGRATION_API_KEY:dev-integration-key-TROCAR-EM-PRODUCAO}
+
+# Microservico Baileys (Node.js) -- o Spring proxia inicio de sessao/QR/status
+# para ca, pra o frontend so precisar falar com uma API (esta) e o Node nao
+# precisar ficar exposto publicamente.
+bot:
+  service:
+    url: ${BOT_SERVICE_URL:http://localhost:3001}

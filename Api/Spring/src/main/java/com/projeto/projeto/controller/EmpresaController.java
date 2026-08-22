@@ -4,6 +4,7 @@ import com.projeto.projeto.dto.CanalResponse;
 import com.projeto.projeto.dto.EmpresaCreateRequest;
 import com.projeto.projeto.dto.EmpresaPublicaResponse;
 import com.projeto.projeto.dto.EmpresaResponse;
+import com.projeto.projeto.dto.SessaoWhatsappResponse;
 import com.projeto.projeto.model.Empresa;
 import com.projeto.projeto.model.Usuario;
 import com.projeto.projeto.model.WhatsappCanalEmpresa;
@@ -17,6 +18,7 @@ import com.projeto.projeto.repository.UsuarioRepository;
 import com.projeto.projeto.repository.WhatsappCanalEmpresaRepository;
 import com.projeto.projeto.security.AuthenticatedPrincipal;
 import com.projeto.projeto.security.TenantGuard;
+import com.projeto.projeto.service.BotClient;
 import jakarta.persistence.EntityManager;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -48,10 +50,12 @@ public class EmpresaController {
     private final PasswordEncoder passwordEncoder;
     private final TenantGuard tenantGuard;
     private final EntityManager entityManager;
+    private final BotClient botClient;
 
     public EmpresaController(EmpresaRepository empresaRepository, UsuarioRepository usuarioRepository,
                               WhatsappCanalEmpresaRepository canalRepository, PasswordEncoder passwordEncoder,
-                              TenantGuard tenantGuard, EntityManager entityManager) {
+                              TenantGuard tenantGuard, EntityManager entityManager, BotClient botClient) {
+        this.botClient = botClient;
         this.empresaRepository = empresaRepository;
         this.usuarioRepository = usuarioRepository;
         this.canalRepository = canalRepository;
@@ -141,12 +145,10 @@ public class EmpresaController {
     }
 
     /**
-     * Status do canal WhatsApp da empresa, pro painel exibir um badge
-     * (desconectado / aguardando QR / conectado como tal numero). O QR
-     * em si (imagem) nao passa pelo Spring -- o painel busca direto no
-     * microservico Node (ver Bot/README.md), que e quem detem a sessao
-     * Baileys ao vivo. Aqui so fica o registro duravel de qual numero
-     * pertence a empresa, atualizado pelo Node quando pareia.
+     * Registro DURAVEL de qual numero esta pareado com a empresa (fica no
+     * banco, sobrevive a reinicio do Node) -- pro painel confirmar o status
+     * sem precisar reiniciar sessao, ex. depois de recarregar a pagina.
+     * Para o QR/pareamento ao vivo, ver /canal-whatsapp/iniciar e /qr abaixo.
      */
     @GetMapping("/{id}/canal-whatsapp")
     public CanalResponse canalWhatsapp(@PathVariable Long id, @AuthenticationPrincipal AuthenticatedPrincipal principal) {
@@ -156,6 +158,35 @@ public class EmpresaController {
         return canalRepository.findByEmpresaId(id)
                 .map(canal -> new CanalResponse(id, empresa.getNome(), canal.getStatusConexao().name()))
                 .orElseGet(() -> new CanalResponse(id, empresa.getNome(), StatusConexaoWhatsapp.DESCONECTADO.name()));
+    }
+
+    /**
+     * A partir daqui, tres rotas que o Spring proxia para o microservico
+     * Node (Bot/) -- o frontend so fala com a API Spring (JWT normal,
+     * tenant-scoped), nunca direto com o Node. O Node fica so acessivel
+     * a partir do Spring, autenticado pela mesma X-API-Key da integracao
+     * WhatsApp (ver BotClient).
+     */
+    @PostMapping("/{id}/canal-whatsapp/iniciar")
+    public SessaoWhatsappResponse iniciarWhatsapp(@PathVariable Long id, @AuthenticationPrincipal AuthenticatedPrincipal principal) {
+        buscarOuFalhar(id);
+        tenantGuard.requireSameEmpresaOrSuperAdmin(principal, id);
+        return botClient.iniciarSessao(id);
+    }
+
+    /** Painel faz polling aqui (a cada poucos segundos) enquanto aguarda o scan do QR. */
+    @GetMapping("/{id}/canal-whatsapp/qr")
+    public SessaoWhatsappResponse statusWhatsapp(@PathVariable Long id, @AuthenticationPrincipal AuthenticatedPrincipal principal) {
+        buscarOuFalhar(id);
+        tenantGuard.requireSameEmpresaOrSuperAdmin(principal, id);
+        return botClient.statusSessao(id);
+    }
+
+    @PostMapping("/{id}/canal-whatsapp/encerrar")
+    public SessaoWhatsappResponse encerrarWhatsapp(@PathVariable Long id, @AuthenticationPrincipal AuthenticatedPrincipal principal) {
+        buscarOuFalhar(id);
+        tenantGuard.requireSameEmpresaOrSuperAdmin(principal, id);
+        return botClient.encerrarSessao(id);
     }
 
     @PatchMapping("/{id}/aprovar")

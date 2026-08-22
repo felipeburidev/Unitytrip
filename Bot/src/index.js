@@ -11,8 +11,19 @@ app.get('/ping', (_req, res) => {
     res.json({ status: 'ok', servico: 'nextrip-bot', timestamp: new Date().toISOString() });
 });
 
-// Painel da empresa chama este endpoint pra iniciar o pareamento.
-app.post('/sessoes/:empresaId/iniciar', async (req, res) => {
+// Tudo em /sessoes/** so aceita chamadas com a mesma X-API-Key que o Spring
+// usa pra chamar este servico (BotClient) -- o frontend nao fala mais
+// direto com o Bot, so via proxy no Spring (que ja exige JWT + tenant).
+// Sem essa checagem, qualquer um que soubesse a porta conseguia iniciar
+// sessao (e ver o QR) de qualquer empresa, sem login nenhum.
+function exigirApiKey(req, res, next) {
+    if (req.get('X-API-Key') !== config.serviceApiKey) {
+        return res.status(401).json({ message: 'X-API-Key ausente ou invalida' });
+    }
+    next();
+}
+
+app.post('/sessoes/:empresaId/iniciar', exigirApiKey, async (req, res) => {
     try {
         const resultado = await iniciarSessao(req.params.empresaId);
         res.json(resultado);
@@ -22,14 +33,11 @@ app.post('/sessoes/:empresaId/iniciar', async (req, res) => {
     }
 });
 
-// Painel da empresa faz polling neste endpoint (ex.: a cada 2-3s) ate
-// status virar "CONECTADO" -- enquanto "AGUARDANDO_QR", o campo "qr" traz
-// uma data URL (base64 PNG) pronta pra por direto num <img src="...">.
-app.get('/sessoes/:empresaId', (req, res) => {
+app.get('/sessoes/:empresaId', exigirApiKey, (req, res) => {
     res.json(statusSessao(req.params.empresaId));
 });
 
-app.post('/sessoes/:empresaId/encerrar', async (req, res) => {
+app.post('/sessoes/:empresaId/encerrar', exigirApiKey, async (req, res) => {
     const resultado = await encerrarSessao(req.params.empresaId);
     res.json(resultado);
 });

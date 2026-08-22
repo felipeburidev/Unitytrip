@@ -80,7 +80,10 @@ Erros: `401` credenciais inválidas · `403` motorista ainda não aprovado pela 
 | `GET` | `/api/empresas/publicas` | **Público** — lista só empresas `ATIVA`, com campos mínimos (`id`, `nome`, `tipo`, `cidade`, `estado` — sem CNPJ/valores). Feito pra popular um dropdown/lista de seleção no cadastro de paciente, sem o usuário precisar digitar o ID |
 | `GET` | `/api/empresas` | `SUPER_ADMIN` — listagem completa (todos os status, todos os campos) |
 | `GET` | `/api/empresas/{id}` | `SUPER_ADMIN` ou usuário da própria empresa |
-| `GET` | `/api/empresas/{id}/canal-whatsapp` | `SUPER_ADMIN` ou usuário da própria empresa — status do canal WhatsApp (`DESCONECTADO`\|`AGUARDANDO_QR`\|`CONECTADO`). O QR em si vem do microserviço Node, não daqui — ver seção 8 |
+| `GET` | `/api/empresas/{id}/canal-whatsapp` | `SUPER_ADMIN` ou usuário da própria empresa — registro **durável** do canal WhatsApp (`DESCONECTADO`\|`AGUARDANDO_QR`\|`CONECTADO`), funciona mesmo com o Bot fora do ar |
+| `POST` | `/api/empresas/{id}/canal-whatsapp/iniciar` | `SUPER_ADMIN` ou usuário da própria empresa — inicia o pareamento (proxy pro microserviço Node, ver seção 8) |
+| `GET` | `/api/empresas/{id}/canal-whatsapp/qr` | `SUPER_ADMIN` ou usuário da própria empresa — `{ status, qr, numero }` ao vivo; **fazer polling aqui** enquanto pareia |
+| `POST` | `/api/empresas/{id}/canal-whatsapp/encerrar` | `SUPER_ADMIN` ou usuário da própria empresa — desconecta a sessão |
 | `PATCH` | `/api/empresas/{id}/aprovar` | `SUPER_ADMIN` — válido a partir de `PENDENTE_APROVACAO` **ou** `SUSPENSA` (reativação); `409` em qualquer outro status |
 | `PATCH` | `/api/empresas/{id}/suspender` | `SUPER_ADMIN` — válido só a partir de `ATIVA`; `409` em qualquer outro status |
 
@@ -276,15 +279,17 @@ curl -X POST http://localhost:8080/api/integration/whatsapp/solicitar-transporte
 
 ### QR code no painel da empresa
 
-O QR de pareamento **não passa pela API Spring** — ele só existe em memória no microserviço Node ([`Bot/`](Bot/), ver [`Bot/README.md`](Bot/README.md)), que expõe seus próprios endpoints (porta `3001` por padrão) pro painel consumir diretamente:
+O QR de pareamento nasce no microserviço Node ([`Bot/`](Bot/), ver [`Bot/README.md`](Bot/README.md)), mas **o frontend nunca fala com o Bot diretamente** — só com a API Spring, que faz o proxy (rotas `/api/empresas/{id}/canal-whatsapp/**`, seção 2). O Spring chama o Bot internamente com a mesma `X-API-Key`; o Bot rejeita (`401`) qualquer chamada sem essa chave, então não dá pra pular o Spring e bater na porta `3001` de fora.
 
-| Método | Rota (no serviço Node, não no Spring) | Função |
-| :--- | :--- | :--- |
-| `POST` | `http://<bot-host>:3001/sessoes/{empresaId}/iniciar` | Inicia o pareamento |
-| `GET` | `http://<bot-host>:3001/sessoes/{empresaId}` | `{ status, qr, numero }` — painel faz polling aqui; `qr` já vem como data URL (`data:image/png;base64,...`), pronto pra um `<img src="...">` |
-| `POST` | `http://<bot-host>:3001/sessoes/{empresaId}/encerrar` | Logout da sessão |
+```
+Painel → POST /api/empresas/{id}/canal-whatsapp/iniciar     (JWT normal)
+Painel → GET  /api/empresas/{id}/canal-whatsapp/qr           (polling a cada ~2-3s)
+              ↳ Spring → Node (X-API-Key) → { status, qr, numero }
+```
 
-Quando a sessão conecta, o Node chama o `PUT /api/integration/whatsapp/canais/{empresaId}` acima automaticamente — depois disso, `GET /api/empresas/{id}/canal-whatsapp` (JWT normal, `ADMIN_EMPRESA`/`SUPER_ADMIN` da própria empresa) confirma o número pareado sem precisar bater no Node de novo.
+`qr` já vem como data URL (`data:image/png;base64,...`), pronto pra um `<img src="...">`. Se o Bot estiver fora do ar, o Spring responde `503` em vez de travar o painel.
+
+Quando a sessão conecta, o Node chama o `PUT /api/integration/whatsapp/canais/{empresaId}` acima automaticamente — depois disso, `GET /api/empresas/{id}/canal-whatsapp` confirma o número pareado sem depender do Bot estar de pé (lê do banco).
 
 ---
 
