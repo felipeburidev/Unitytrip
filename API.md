@@ -170,6 +170,8 @@ curl -X POST http://localhost:8080/api/motoristas \
 
 **`PacienteCreateRequest`:** `empresaId` (obrigatório — organização escolhida), `nomeCompleto`, `telefoneWhatsapp` (único), `cpf` (11 dígitos, nunca retornado em texto puro), `cartaoSus`, `dataNascimento`, `endereco`, `bairro`, `precisaAcompanhante`/`precisaCadeiraRodas`/`precisaMaca` (bool, opcionais), `observacoesMedicas` (opcional).
 
+**`PacienteResponse`** (o que volta em todas as rotas acima) traz todos esses campos de volta — `endereco`, `bairro`, `precisaAcompanhante`, `precisaCadeiraRodas`, `precisaMaca` e `observacoesMedicas` inclusos — mais `id`, `empresaId`, `cpfMascarado`, `cartaoSus`, `dataNascimento` e `statusCadastro`. Só o `cpf` em texto puro nunca volta (ver LGPD abaixo).
+
 **LGPD:** o `cpf` enviado no cadastro nunca volta em nenhuma resposta da API. Internamente é guardado como hash (HMAC-SHA256, para busca/unicidade) e criptografado (AES-256-GCM, para recuperação legítima). A API só expõe `cpfMascarado` (`***.654.321-**`).
 
 ```bash

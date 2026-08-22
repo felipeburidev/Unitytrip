@@ -10,6 +10,12 @@ public record PacienteResponse(
         String cpfMascarado,
         String cartaoSus,
         LocalDate dataNascimento,
+        String endereco,
+        String bairro,
+        boolean precisaAcompanhante,
+        boolean precisaCadeiraRodas,
+        boolean precisaMaca,
+        String observacoesMedicas,
         String statusCadastro
 ) {
 }

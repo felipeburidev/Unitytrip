@@ -147,6 +147,12 @@ public class PacienteController {
                 paciente.getCpfMascarado(),
                 paciente.getCartaoSus(),
                 paciente.getDataNascimento(),
+                paciente.getEndereco(),
+                paciente.getBairro(),
+                paciente.isPrecisaAcompanhante(),
+                paciente.isPrecisaCadeiraRodas(),
+                paciente.isPrecisaMaca(),
+                paciente.getObservacoesMedicas(),
                 paciente.getStatusCadastro().name()
         );
     }
