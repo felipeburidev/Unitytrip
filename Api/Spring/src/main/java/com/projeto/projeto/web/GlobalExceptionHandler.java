@@ -6,10 +6,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
@@ -54,6 +56,20 @@ public class GlobalExceptionHandler {
         }
         corpo.put("campos", campos);
         return ResponseEntity.badRequest().body(corpo);
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, Object>> handleJsonInvalido(HttpMessageNotReadableException ex, HttpServletRequest request) {
+        log.warn("{} {} -> 400 corpo da requisicao invalido/JSON malformado: {}", request.getMethod(), request.getRequestURI(), ex.getMessage());
+        return ResponseEntity.badRequest()
+                .body(corpoErro(HttpStatus.BAD_REQUEST.value(), "Corpo da requisicao invalido ou JSON malformado", request));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Map<String, Object>> handleTipoInvalido(MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
+        String mensagem = "Parametro '" + ex.getName() + "' com tipo invalido";
+        log.warn("{} {} -> 400 {}", request.getMethod(), request.getRequestURI(), mensagem);
+        return ResponseEntity.badRequest().body(corpoErro(HttpStatus.BAD_REQUEST.value(), mensagem, request));
     }
 
     @ExceptionHandler(Exception.class)

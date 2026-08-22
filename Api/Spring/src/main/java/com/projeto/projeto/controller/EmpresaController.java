@@ -12,6 +12,7 @@ import com.projeto.projeto.repository.EmpresaRepository;
 import com.projeto.projeto.repository.UsuarioRepository;
 import com.projeto.projeto.security.AuthenticatedPrincipal;
 import com.projeto.projeto.security.TenantGuard;
+import jakarta.persistence.EntityManager;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -40,13 +41,15 @@ public class EmpresaController {
     private final UsuarioRepository usuarioRepository;
     private final PasswordEncoder passwordEncoder;
     private final TenantGuard tenantGuard;
+    private final EntityManager entityManager;
 
     public EmpresaController(EmpresaRepository empresaRepository, UsuarioRepository usuarioRepository,
-                              PasswordEncoder passwordEncoder, TenantGuard tenantGuard) {
+                              PasswordEncoder passwordEncoder, TenantGuard tenantGuard, EntityManager entityManager) {
         this.empresaRepository = empresaRepository;
         this.usuarioRepository = usuarioRepository;
         this.passwordEncoder = passwordEncoder;
         this.tenantGuard = tenantGuard;
+        this.entityManager = entityManager;
     }
 
     /**
@@ -78,6 +81,12 @@ public class EmpresaController {
                 .status(EmpresaStatus.PENDENTE_APROVACAO)
                 .build();
         empresa = empresaRepository.save(empresa);
+        // criado_em/atualizado_em sao preenchidos pelo MySQL (DEFAULT CURRENT_TIMESTAMP),
+        // insertable=false no mapeamento. Dentro da mesma transacao, findById() so devolveria
+        // a instancia ja em cache no persistence context (L1) sem novo SELECT -- entityManager
+        // .refresh() e o jeito de forcar a releitura do banco.
+        entityManager.flush();
+        entityManager.refresh(empresa);
 
         Usuario admin = Usuario.builder()
                 .empresa(empresa)

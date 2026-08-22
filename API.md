@@ -82,6 +82,8 @@ Erros: `401` credenciais inválidas · `403` motorista ainda não aprovado pela 
 | `PATCH` | `/api/empresas/{id}/aprovar` | `SUPER_ADMIN` |
 | `PATCH` | `/api/empresas/{id}/suspender` | `SUPER_ADMIN` |
 
+> **`GET /{id}` com ID de outra empresa (ou inexistente) retorna `403`, não `404`.** A checagem de tenant (`TenantGuard.requireSameEmpresaOrSuperAdmin`) acontece *antes* da checagem de existência — de propósito: um usuário sem acesso não deve conseguir diferenciar "essa empresa existe mas não é sua" de "esse ID nem existe" (evita enumeração de IDs válidos). `SUPER_ADMIN` continua recebendo `404` normalmente para ID inexistente, já que para ele a checagem de tenant é sempre satisfeita.
+
 **`EmpresaCreateRequest`:**
 | Campo | Tipo | Obrigatório |
 | :--- | :--- | :--- |
