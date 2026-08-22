@@ -78,7 +78,8 @@ public class SecurityConfig {
                                 "/error",
                                 "/ping",
                                 "/api/auth/**",
-                                "/api/motoristas/auth/**"
+                                "/api/motoristas/auth/**",
+                                "/api/empresas/publicas"
                         ).permitAll()
                         // Cadastro publico (onboarding): empresa, motorista e paciente se autocadastram
                         // como PENDENTE_APROVACAO; aprovacao exige autenticacao (ver *Controller).

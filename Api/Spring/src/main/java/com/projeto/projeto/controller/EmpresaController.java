@@ -2,6 +2,7 @@ package com.projeto.projeto.controller;
 
 import com.projeto.projeto.dto.CanalResponse;
 import com.projeto.projeto.dto.EmpresaCreateRequest;
+import com.projeto.projeto.dto.EmpresaPublicaResponse;
 import com.projeto.projeto.dto.EmpresaResponse;
 import com.projeto.projeto.model.Empresa;
 import com.projeto.projeto.model.Usuario;
@@ -112,6 +113,20 @@ public class EmpresaController {
     public List<EmpresaResponse> listar(@AuthenticationPrincipal AuthenticatedPrincipal principal) {
         tenantGuard.requireSuperAdmin(principal);
         return empresaRepository.findAll().stream().map(this::toResponse).toList();
+    }
+
+    /**
+     * Listagem publica (sem autenticacao) so com o essencial para popular
+     * um combo/lista de selecao no cadastro de paciente -- o paciente
+     * escolhe a empresa pelo nome, sem precisar saber o ID. So retorna
+     * empresas ATIVA (nao faz sentido oferecer uma PENDENTE_APROVACAO ou
+     * SUSPENSA como opcao de cadastro).
+     */
+    @GetMapping("/publicas")
+    public List<EmpresaPublicaResponse> listarPublicas() {
+        return empresaRepository.findByStatus(EmpresaStatus.ATIVA).stream()
+                .map(e -> new EmpresaPublicaResponse(e.getId(), e.getNome(), e.getTipo().name(), e.getCidade(), e.getEstado()))
+                .toList();
     }
 
     @GetMapping("/{id}")

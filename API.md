@@ -77,7 +77,8 @@ Erros: `401` credenciais inválidas · `403` motorista ainda não aprovado pela 
 | Método | Rota | Quem pode |
 | :--- | :--- | :--- |
 | `POST` | `/api/empresas` | **Público** — autocadastro completo (empresa + primeiro usuário `ADMIN_EMPRESA`), entra como `PENDENTE_APROVACAO` |
-| `GET` | `/api/empresas` | `SUPER_ADMIN` |
+| `GET` | `/api/empresas/publicas` | **Público** — lista só empresas `ATIVA`, com campos mínimos (`id`, `nome`, `tipo`, `cidade`, `estado` — sem CNPJ/valores). Feito pra popular um dropdown/lista de seleção no cadastro de paciente, sem o usuário precisar digitar o ID |
+| `GET` | `/api/empresas` | `SUPER_ADMIN` — listagem completa (todos os status, todos os campos) |
 | `GET` | `/api/empresas/{id}` | `SUPER_ADMIN` ou usuário da própria empresa |
 | `GET` | `/api/empresas/{id}/canal-whatsapp` | `SUPER_ADMIN` ou usuário da própria empresa — status do canal WhatsApp (`DESCONECTADO`\|`AGUARDANDO_QR`\|`CONECTADO`). O QR em si vem do microserviço Node, não daqui — ver seção 8 |
 | `PATCH` | `/api/empresas/{id}/aprovar` | `SUPER_ADMIN` — válido a partir de `PENDENTE_APROVACAO` **ou** `SUSPENSA` (reativação); `409` em qualquer outro status |
