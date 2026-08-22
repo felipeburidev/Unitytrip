@@ -79,6 +79,7 @@ Erros: `401` credenciais inválidas · `403` motorista ainda não aprovado pela 
 | `POST` | `/api/empresas` | **Público** — autocadastro completo (empresa + primeiro usuário `ADMIN_EMPRESA`), entra como `PENDENTE_APROVACAO` |
 | `GET` | `/api/empresas` | `SUPER_ADMIN` |
 | `GET` | `/api/empresas/{id}` | `SUPER_ADMIN` ou usuário da própria empresa |
+| `GET` | `/api/empresas/{id}/canal-whatsapp` | `SUPER_ADMIN` ou usuário da própria empresa — status do canal WhatsApp (`DESCONECTADO`\|`AGUARDANDO_QR`\|`CONECTADO`). O QR em si vem do microserviço Node, não daqui — ver seção 8 |
 | `PATCH` | `/api/empresas/{id}/aprovar` | `SUPER_ADMIN` — válido a partir de `PENDENTE_APROVACAO` **ou** `SUSPENSA` (reativação); `409` em qualquer outro status |
 | `PATCH` | `/api/empresas/{id}/suspender` | `SUPER_ADMIN` — válido só a partir de `ATIVA`; `409` em qualquer outro status |
 
@@ -255,6 +256,7 @@ O microserviço Baileys (Node.js, separado deste projeto) fala com o Spring por 
 | `GET` | `/api/integration/whatsapp/canal?numero=<numeroWhatsapp>` | Resolve qual empresa é dona do número que recebeu a mensagem |
 | `GET` | `/api/integration/whatsapp/pacientes/status?telefone=&empresaId=` | Status do paciente **nessa empresa especificamente** — ver valores abaixo |
 | `POST` | `/api/integration/whatsapp/solicitar-transporte` | Tenta alocar o paciente numa viagem compatível (mesma data/destino/turno com vaga); se não achar, cria uma `SolicitacaoTransporte` pendente |
+| `PUT` | `/api/integration/whatsapp/canais/{empresaId}` | Chamado pelo microserviço Node quando a sessão pareia/desconecta — grava `numeroWhatsapp`/`sessionId`/`statusConexao`. Primeira chamada de uma empresa exige `numeroWhatsapp` **e** `sessionId` (`409` se faltar); chamadas seguintes podem mandar só o campo que mudou |
 
 **`GET /pacientes/status`** retorna um destes em `status`:
 - `NAO_CADASTRADO` — bot deve mandar link de pré-cadastro (com `empresaId` já travado no número contatado)
@@ -270,6 +272,18 @@ curl -X POST http://localhost:8080/api/integration/whatsapp/solicitar-transporte
   -H "Content-Type: application/json" -H "X-API-Key: dev-integration-key-TROCAR-EM-PRODUCAO" \
   -d '{"telefonePaciente":"5575988887777","pontoTratamentoDestinoId":1,"dataPretendida":"2026-08-25","turnoPretendido":"MATUTINO"}'
 ```
+
+### QR code no painel da empresa
+
+O QR de pareamento **não passa pela API Spring** — ele só existe em memória no microserviço Node ([`Bot/`](Bot/), ver [`Bot/README.md`](Bot/README.md)), que expõe seus próprios endpoints (porta `3001` por padrão) pro painel consumir diretamente:
+
+| Método | Rota (no serviço Node, não no Spring) | Função |
+| :--- | :--- | :--- |
+| `POST` | `http://<bot-host>:3001/sessoes/{empresaId}/iniciar` | Inicia o pareamento |
+| `GET` | `http://<bot-host>:3001/sessoes/{empresaId}` | `{ status, qr, numero }` — painel faz polling aqui; `qr` já vem como data URL (`data:image/png;base64,...`), pronto pra um `<img src="...">` |
+| `POST` | `http://<bot-host>:3001/sessoes/{empresaId}/encerrar` | Logout da sessão |
+
+Quando a sessão conecta, o Node chama o `PUT /api/integration/whatsapp/canais/{empresaId}` acima automaticamente — depois disso, `GET /api/empresas/{id}/canal-whatsapp` (JWT normal, `ADMIN_EMPRESA`/`SUPER_ADMIN` da própria empresa) confirma o número pareado sem precisar bater no Node de novo.
 
 ---
 

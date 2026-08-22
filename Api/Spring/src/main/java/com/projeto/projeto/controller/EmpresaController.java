@@ -1,15 +1,19 @@
 package com.projeto.projeto.controller;
 
+import com.projeto.projeto.dto.CanalResponse;
 import com.projeto.projeto.dto.EmpresaCreateRequest;
 import com.projeto.projeto.dto.EmpresaResponse;
 import com.projeto.projeto.model.Empresa;
 import com.projeto.projeto.model.Usuario;
+import com.projeto.projeto.model.WhatsappCanalEmpresa;
 import com.projeto.projeto.model.enums.EmpresaStatus;
 import com.projeto.projeto.model.enums.EmpresaTipo;
+import com.projeto.projeto.model.enums.StatusConexaoWhatsapp;
 import com.projeto.projeto.model.enums.UsuarioPerfil;
 import com.projeto.projeto.model.enums.UsuarioStatus;
 import com.projeto.projeto.repository.EmpresaRepository;
 import com.projeto.projeto.repository.UsuarioRepository;
+import com.projeto.projeto.repository.WhatsappCanalEmpresaRepository;
 import com.projeto.projeto.security.AuthenticatedPrincipal;
 import com.projeto.projeto.security.TenantGuard;
 import jakarta.persistence.EntityManager;
@@ -39,14 +43,17 @@ public class EmpresaController {
 
     private final EmpresaRepository empresaRepository;
     private final UsuarioRepository usuarioRepository;
+    private final WhatsappCanalEmpresaRepository canalRepository;
     private final PasswordEncoder passwordEncoder;
     private final TenantGuard tenantGuard;
     private final EntityManager entityManager;
 
     public EmpresaController(EmpresaRepository empresaRepository, UsuarioRepository usuarioRepository,
-                              PasswordEncoder passwordEncoder, TenantGuard tenantGuard, EntityManager entityManager) {
+                              WhatsappCanalEmpresaRepository canalRepository, PasswordEncoder passwordEncoder,
+                              TenantGuard tenantGuard, EntityManager entityManager) {
         this.empresaRepository = empresaRepository;
         this.usuarioRepository = usuarioRepository;
+        this.canalRepository = canalRepository;
         this.passwordEncoder = passwordEncoder;
         this.tenantGuard = tenantGuard;
         this.entityManager = entityManager;
@@ -116,6 +123,24 @@ public class EmpresaController {
         Empresa empresa = buscarOuFalhar(id);
         tenantGuard.requireSameEmpresaOrSuperAdmin(principal, id);
         return toResponse(empresa);
+    }
+
+    /**
+     * Status do canal WhatsApp da empresa, pro painel exibir um badge
+     * (desconectado / aguardando QR / conectado como tal numero). O QR
+     * em si (imagem) nao passa pelo Spring -- o painel busca direto no
+     * microservico Node (ver Bot/README.md), que e quem detem a sessao
+     * Baileys ao vivo. Aqui so fica o registro duravel de qual numero
+     * pertence a empresa, atualizado pelo Node quando pareia.
+     */
+    @GetMapping("/{id}/canal-whatsapp")
+    public CanalResponse canalWhatsapp(@PathVariable Long id, @AuthenticationPrincipal AuthenticatedPrincipal principal) {
+        Empresa empresa = buscarOuFalhar(id);
+        tenantGuard.requireSameEmpresaOrSuperAdmin(principal, id);
+
+        return canalRepository.findByEmpresaId(id)
+                .map(canal -> new CanalResponse(id, empresa.getNome(), canal.getStatusConexao().name()))
+                .orElseGet(() -> new CanalResponse(id, empresa.getNome(), StatusConexaoWhatsapp.DESCONECTADO.name()));
     }
 
     @PatchMapping("/{id}/aprovar")

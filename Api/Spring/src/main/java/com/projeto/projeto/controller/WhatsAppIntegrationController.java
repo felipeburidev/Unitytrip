@@ -1,10 +1,12 @@
 package com.projeto.projeto.controller;
 
+import com.projeto.projeto.dto.AtualizarCanalRequest;
 import com.projeto.projeto.dto.CanalResponse;
 import com.projeto.projeto.dto.PacienteStatusResponse;
 import com.projeto.projeto.dto.SolicitarTransporteRequest;
 import com.projeto.projeto.dto.SolicitarTransporteResponse;
 import com.projeto.projeto.model.Atendimento;
+import com.projeto.projeto.model.Empresa;
 import com.projeto.projeto.model.Paciente;
 import com.projeto.projeto.model.PontoTratamento;
 import com.projeto.projeto.model.SolicitacaoTransporte;
@@ -13,9 +15,11 @@ import com.projeto.projeto.model.WhatsappCanalEmpresa;
 import com.projeto.projeto.model.enums.OrigemSolicitacao;
 import com.projeto.projeto.model.enums.PacienteStatusCadastro;
 import com.projeto.projeto.model.enums.SolicitacaoStatus;
+import com.projeto.projeto.model.enums.StatusConexaoWhatsapp;
 import com.projeto.projeto.model.enums.StatusEmbarque;
 import com.projeto.projeto.model.enums.Turno;
 import com.projeto.projeto.model.enums.ViagemStatus;
+import com.projeto.projeto.repository.EmpresaRepository;
 import com.projeto.projeto.repository.PacienteRepository;
 import com.projeto.projeto.repository.PontoTratamentoRepository;
 import com.projeto.projeto.repository.SolicitacaoTransporteRepository;
@@ -26,13 +30,16 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 /**
@@ -48,6 +55,7 @@ import java.util.Optional;
 public class WhatsAppIntegrationController {
 
     private final WhatsappCanalEmpresaRepository canalRepository;
+    private final EmpresaRepository empresaRepository;
     private final PacienteRepository pacienteRepository;
     private final ViagemRepository viagemRepository;
     private final SolicitacaoTransporteRepository solicitacaoRepository;
@@ -55,12 +63,14 @@ public class WhatsAppIntegrationController {
     private final AtendimentoAllocationService allocationService;
 
     public WhatsAppIntegrationController(WhatsappCanalEmpresaRepository canalRepository,
+                                          EmpresaRepository empresaRepository,
                                           PacienteRepository pacienteRepository,
                                           ViagemRepository viagemRepository,
                                           SolicitacaoTransporteRepository solicitacaoRepository,
                                           PontoTratamentoRepository pontoTratamentoRepository,
                                           AtendimentoAllocationService allocationService) {
         this.canalRepository = canalRepository;
+        this.empresaRepository = empresaRepository;
         this.pacienteRepository = pacienteRepository;
         this.viagemRepository = viagemRepository;
         this.solicitacaoRepository = solicitacaoRepository;
@@ -73,6 +83,43 @@ public class WhatsAppIntegrationController {
         WhatsappCanalEmpresa canal = canalRepository.findByNumeroWhatsapp(numero)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Numero nao vinculado a nenhuma empresa"));
         return new CanalResponse(canal.getEmpresa().getId(), canal.getEmpresa().getNome(), canal.getStatusConexao().name());
+    }
+
+    /**
+     * Chamado pelo microservico Baileys quando o estado da sessao muda
+     * (pareou, caiu, desconectou de vez). So exige numeroWhatsapp/sessionId
+     * na primeira chamada (quando o canal ainda nao existe) -- o QR em si
+     * nunca passa por aqui, fica so em memoria no Node (ver Bot/README.md).
+     */
+    @PutMapping("/canais/{empresaId}")
+    public CanalResponse atualizarCanal(@PathVariable Long empresaId, @RequestBody AtualizarCanalRequest request) {
+        Empresa empresa = empresaRepository.findById(empresaId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Empresa nao encontrada"));
+
+        Optional<WhatsappCanalEmpresa> existente = canalRepository.findByEmpresaId(empresaId);
+        if (existente.isEmpty() && (request.numeroWhatsapp() == null || request.sessionId() == null)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Canal ainda nao foi pareado (numeroWhatsapp/sessionId obrigatorios na primeira chamada)");
+        }
+
+        WhatsappCanalEmpresa canal = existente.orElseGet(() -> WhatsappCanalEmpresa.builder()
+                .empresa(empresa)
+                .nomeExibicao(empresa.getNome())
+                .build());
+
+        if (request.numeroWhatsapp() != null) {
+            canal.setNumeroWhatsapp(request.numeroWhatsapp());
+        }
+        if (request.sessionId() != null) {
+            canal.setSessionId(request.sessionId());
+        }
+        if (request.statusConexao() != null) {
+            canal.setStatusConexao(parseStatusConexao(request.statusConexao()));
+        }
+        canal.setUltimaConexaoEm(LocalDateTime.now());
+
+        canal = canalRepository.save(canal);
+        return new CanalResponse(empresa.getId(), empresa.getNome(), canal.getStatusConexao().name());
     }
 
     @GetMapping("/pacientes/status")
@@ -156,6 +203,14 @@ public class WhatsAppIntegrationController {
             return Turno.valueOf(turno);
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Turno invalido: " + turno);
+        }
+    }
+
+    private StatusConexaoWhatsapp parseStatusConexao(String status) {
+        try {
+            return StatusConexaoWhatsapp.valueOf(status);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Status de conexao invalido: " + status);
         }
     }
 }
