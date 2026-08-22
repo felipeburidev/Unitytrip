@@ -40,6 +40,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -182,9 +183,15 @@ public class WhatsAppIntegrationController {
                     .build();
             solicitacao = solicitacaoRepository.save(solicitacao);
 
+            Optional<LocalDate> dataSugerida = agendamentoAutomaticoService.sugerirProximaDataDisponivel(
+                    destino, request.dataPretendida(), turno);
+            String mensagem = dataSugerida.isPresent()
+                    ? "Nao ha vaga para a data pedida. Sua solicitacao ficou registrada, mas ja adiantamos: ha vaga em "
+                        + dataSugerida.get() + " para o mesmo periodo."
+                    : "Nenhuma viagem com vaga disponivel agora. Solicitacao registrada, a equipe vai retornar.";
+
             return ResponseEntity.ok(new SolicitarTransporteResponse(
-                    false, null, null, null, null, null, null, solicitacao.getId(),
-                    "Nenhuma viagem com vaga disponivel agora. Solicitacao registrada, a equipe vai retornar."
+                    false, null, null, null, null, null, null, solicitacao.getId(), mensagem, dataSugerida.orElse(null)
             ));
         }
 
@@ -202,7 +209,8 @@ public class WhatsAppIntegrationController {
                 viagem.getMotorista().getNome(),
                 viagem.getVeiculo().getPlaca(),
                 null,
-                "Viagem confirmada."
+                "Viagem confirmada.",
+                null
         ));
     }
 

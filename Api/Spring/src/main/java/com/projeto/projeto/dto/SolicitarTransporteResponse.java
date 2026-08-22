@@ -12,6 +12,7 @@ public record SolicitarTransporteResponse(
         String motoristaNome,
         String veiculoPlaca,
         Long solicitacaoId,
-        String mensagem
+        String mensagem,
+        LocalDate dataSugerida
 ) {
 }

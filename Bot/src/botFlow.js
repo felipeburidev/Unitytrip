@@ -105,6 +105,28 @@ async function enviar(sock, jid, texto) {
     await sock.sendMessage(jid, { text: texto });
 }
 
+function mensagemDeConfirmacao(resultado) {
+    return resultado.alocado
+        ? `Viagem confirmada para ${formatarBR(resultado.dataViagem)} as ${resultado.horarioSaida}, com ${resultado.motoristaNome} (${resultado.veiculoPlaca}).\n\n`
+            + `Seu codigo de embarque: *${resultado.codigoEmbarque}*\nApresente esse codigo ao motorista na hora do embarque.`
+        : resultado.mensagem;
+}
+
+async function solicitarEResponder(sock, jid, telefone, destinoId, data, turno) {
+    try {
+        const resultado = await solicitarTransporte({
+            telefonePaciente: telefone,
+            pontoTratamentoDestinoId: destinoId,
+            dataPretendida: data,
+            turnoPretendido: turno,
+        });
+        return resultado;
+    } catch {
+        await enviar(sock, jid, 'Nao consegui processar sua solicitacao agora. Tente novamente em instantes.');
+        return null;
+    }
+}
+
 async function iniciarSolicitacao(sock, jid, telefone) {
     let destinos;
     try {
@@ -191,21 +213,48 @@ async function processarEtapa(sock, jid, telefone, texto, estado) {
             return;
         }
 
-        conversas.delete(telefone);
-        try {
-            const resultado = await solicitarTransporte({
-                telefonePaciente: telefone,
-                pontoTratamentoDestinoId: estado.destinoId,
-                dataPretendida: estado.data,
-                turnoPretendido: estado.turno,
+        const resultado = await solicitarEResponder(sock, jid, telefone, estado.destinoId, estado.data, estado.turno);
+        if (!resultado) {
+            conversas.delete(telefone);
+            return;
+        }
+
+        if (!resultado.alocado && resultado.dataSugerida) {
+            salvarEstado(telefone, {
+                etapa: 'AGUARDANDO_TROCA_DATA',
+                destinoId: estado.destinoId,
+                destinoNome: estado.destinoNome,
+                turno: estado.turno,
+                dataSugerida: resultado.dataSugerida,
             });
-            const mensagemFinal = resultado.alocado
-                ? `Viagem confirmada para ${formatarBR(resultado.dataViagem)} as ${resultado.horarioSaida}, com ${resultado.motoristaNome} (${resultado.veiculoPlaca}).\n\n`
-                    + `Seu codigo de embarque: *${resultado.codigoEmbarque}*\nApresente esse codigo ao motorista na hora do embarque.`
-                : resultado.mensagem;
-            await enviar(sock, jid, mensagemFinal);
-        } catch {
-            await enviar(sock, jid, 'Nao consegui processar sua solicitacao agora. Tente novamente em instantes.');
+            await enviar(sock, jid,
+                `Nao ha vaga para ${formatarBR(estado.data)}. Sua solicitacao ja ficou registrada, mas encontrei vaga para `
+                + `*${formatarBR(resultado.dataSugerida)}*, mesmo periodo (${NOMES_TURNO[estado.turno]}).\n\n`
+                + 'Quer que eu agende para essa nova data? Responda SIM ou NAO.');
+            return;
+        }
+
+        conversas.delete(telefone);
+        await enviar(sock, jid, mensagemDeConfirmacao(resultado));
+        return;
+    }
+
+    if (estado.etapa === 'AGUARDANDO_TROCA_DATA') {
+        const escolha = normalizar(texto);
+        if (escolha.startsWith('n')) {
+            conversas.delete(telefone);
+            await enviar(sock, jid, 'Tudo bem, sua solicitacao original continua registrada e a equipe vai avisar assim que tiver vaga.');
+            return;
+        }
+        if (!escolha.startsWith('s')) {
+            await enviar(sock, jid, 'Responda SIM para agendar na nova data ou NAO para manter sua solicitacao na fila.');
+            return;
+        }
+
+        conversas.delete(telefone);
+        const resultado = await solicitarEResponder(sock, jid, telefone, estado.destinoId, estado.dataSugerida, estado.turno);
+        if (resultado) {
+            await enviar(sock, jid, mensagemDeConfirmacao(resultado));
         }
     }
 }

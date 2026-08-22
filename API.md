@@ -316,9 +316,9 @@ Tanto `/pacientes/status` quanto `/solicitar-transporte` toleram o telefone cheg
 
 **`POST /solicitar-transporte`** — body `SolicitarTransporteRequest`: `telefonePaciente`, `pontoTratamentoDestinoId`, `dataPretendida`, `turnoPretendido`. Resposta:
 - `alocado: true` → `codigoEmbarque`, `viagemId`, `dataViagem`, `horarioSaida`, `motoristaNome`, `veiculoPlaca` prontos para a mensagem de confirmação
-- `alocado: false` → `solicitacaoId` (entrou na fila, a equipe aloca manualmente depois)
+- `alocado: false` → `solicitacaoId` (entrou na fila, a equipe aloca manualmente depois) e, se achou uma data com vaga nos próximos 14 dias, `dataSugerida` (senão vem `null`) — o bot usa isso pra oferecer a data alternativa ao paciente antes de simplesmente deixá-lo na fila
 
-**Agendamento automático** (`AgendamentoAutomaticoService`): se não existe viagem `PROGRAMADA` com vaga para o destino/data/turno pedidos, o serviço tenta montar uma sozinho antes de desistir — pega o primeiro `Horario` ativo daquele turno, o primeiro motorista `APROVADO`+`DISPONIVEL` com veículo próprio `DISPONIVEL` e sem outra viagem no mesmo dia/horário, e um `Local` ativo (preferindo o marcado como `pontoDeEncontroPadrao`). Só cai na fila de espera manual se a frota realmente não tiver ninguém livre pra esse turno.
+**Agendamento automático** (`AgendamentoAutomaticoService`): se não existe viagem `PROGRAMADA` com vaga para o destino/data/turno pedidos, o serviço tenta montar uma sozinho antes de desistir — pega o primeiro `Horario` ativo daquele turno, o primeiro motorista `APROVADO`+`DISPONIVEL` com veículo próprio `DISPONIVEL` e sem outra viagem no mesmo dia/horário, e um `Local` ativo (preferindo o marcado como `pontoDeEncontroPadrao`). Só cai na fila de espera manual se a frota realmente não tiver ninguém livre pra esse turno — e, mesmo nesse caso, tenta achar (sem criar nada) a próxima data com vaga dentro de 14 dias pra sugerir no `dataSugerida` da resposta.
 
 ```bash
 curl -X POST http://localhost:8080/api/integration/whatsapp/solicitar-transporte \

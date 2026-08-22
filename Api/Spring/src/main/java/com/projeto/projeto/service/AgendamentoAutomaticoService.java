@@ -28,10 +28,13 @@ import java.util.concurrent.ThreadLocalRandom;
  * turno): primeiro tenta achar uma viagem ja programada com vaga, e so na
  * falta dela tenta montar uma nova sozinho, a partir de motoristas e
  * veiculos disponiveis no marketplace. Mantem o paciente fora da fila de
- * espera manual sempre que a frota permitir atende-lo na hora.
+ * espera manual sempre que a frota permitir atende-lo na hora, e, quando
+ * nem isso da, ainda consegue sugerir o proximo dia em que haveria vaga.
  */
 @Service
 public class AgendamentoAutomaticoService {
+
+    private static final int MAX_DIAS_SUGESTAO = 14;
 
     private final ViagemRepository viagemRepository;
     private final MotoristaRepository motoristaRepository;
@@ -54,6 +57,33 @@ public class AgendamentoAutomaticoService {
         return criarViagemAutomatica(destino, data, turno);
     }
 
+    /**
+     * Procura, a partir do dia seguinte ao pedido, a proxima data (dentro de
+     * {@link #MAX_DIAS_SUGESTAO} dias) em que ja existe vaga ou a frota
+     * conseguiria atender -- sem criar nada, so pra oferecer uma alternativa
+     * quando a data original nao tem ninguem livre.
+     */
+    public Optional<LocalDate> sugerirProximaDataDisponivel(PontoTratamento destino, LocalDate apartirDe, Turno turno) {
+        for (int i = 1; i <= MAX_DIAS_SUGESTAO; i++) {
+            LocalDate candidata = apartirDe.plusDays(i);
+            if (haveriaDisponibilidade(destino, candidata, turno)) {
+                return Optional.of(candidata);
+            }
+        }
+        return Optional.empty();
+    }
+
+    private boolean haveriaDisponibilidade(PontoTratamento destino, LocalDate data, Turno turno) {
+        if (buscarViagemComVaga(destino, data, turno).isPresent()) {
+            return true;
+        }
+        Optional<Horario> horario = horarioAtivo(turno);
+        if (horario.isEmpty() || localOrigemPadrao().isEmpty()) {
+            return false;
+        }
+        return motoristaDisponivel(data, horario.get()).isPresent();
+    }
+
     private Optional<Viagem> buscarViagemComVaga(PontoTratamento destino, LocalDate data, Turno turno) {
         return viagemRepository.findAll().stream()
                 .filter(v -> v.getStatus() == ViagemStatus.PROGRAMADA)
@@ -65,28 +95,20 @@ public class AgendamentoAutomaticoService {
     }
 
     private Optional<Viagem> criarViagemAutomatica(PontoTratamento destino, LocalDate data, Turno turno) {
-        List<Horario> horarios = horarioRepository.findByTurnoAndAtivoTrue(turno);
-        if (horarios.isEmpty()) {
+        Optional<Horario> horarioOpt = horarioAtivo(turno);
+        if (horarioOpt.isEmpty()) {
             return Optional.empty();
         }
-        Horario horario = horarios.get(0);
+        Horario horario = horarioOpt.get();
 
-        List<Motorista> disponiveis = motoristaRepository.findByStatusAprovacaoAndStatusDisponibilidade(
-                        MotoristaStatusAprovacao.APROVADO, MotoristaStatusDisponibilidade.DISPONIVEL).stream()
-                .filter(m -> m.getVeiculoPadrao() != null)
-                .filter(m -> m.getVeiculoPadrao().getStatus() == VeiculoStatus.DISPONIVEL)
-                .filter(m -> semConflitoDeHorario(m, data, horario))
-                .sorted(Comparator.comparing(Motorista::getId))
-                .toList();
-
-        if (disponiveis.isEmpty()) {
+        Optional<Motorista> motoristaOpt = motoristaDisponivel(data, horario);
+        if (motoristaOpt.isEmpty()) {
             return Optional.empty();
         }
-        Motorista motorista = disponiveis.get(0);
+        Motorista motorista = motoristaOpt.get();
         Veiculo veiculo = motorista.getVeiculoPadrao();
 
-        Optional<Local> localOrigem = localRepository.findByAtivoTrue().stream()
-                .max(Comparator.comparing(Local::isPontoDeEncontroPadrao));
+        Optional<Local> localOrigem = localOrigemPadrao();
         if (localOrigem.isEmpty()) {
             return Optional.empty();
         }
@@ -105,6 +127,25 @@ public class AgendamentoAutomaticoService {
                 .build();
 
         return Optional.of(viagemRepository.save(viagem));
+    }
+
+    private Optional<Horario> horarioAtivo(Turno turno) {
+        List<Horario> horarios = horarioRepository.findByTurnoAndAtivoTrue(turno);
+        return horarios.isEmpty() ? Optional.empty() : Optional.of(horarios.get(0));
+    }
+
+    private Optional<Motorista> motoristaDisponivel(LocalDate data, Horario horario) {
+        return motoristaRepository.findByStatusAprovacaoAndStatusDisponibilidade(
+                        MotoristaStatusAprovacao.APROVADO, MotoristaStatusDisponibilidade.DISPONIVEL).stream()
+                .filter(m -> m.getVeiculoPadrao() != null)
+                .filter(m -> m.getVeiculoPadrao().getStatus() == VeiculoStatus.DISPONIVEL)
+                .filter(m -> semConflitoDeHorario(m, data, horario))
+                .min(Comparator.comparing(Motorista::getId));
+    }
+
+    private Optional<Local> localOrigemPadrao() {
+        return localRepository.findByAtivoTrue().stream()
+                .max(Comparator.comparing(Local::isPontoDeEncontroPadrao));
     }
 
     private boolean semConflitoDeHorario(Motorista motorista, LocalDate data, Horario horario) {
