@@ -79,8 +79,8 @@ Erros: `401` credenciais inválidas · `403` motorista ainda não aprovado pela 
 | `POST` | `/api/empresas` | **Público** — autocadastro completo (empresa + primeiro usuário `ADMIN_EMPRESA`), entra como `PENDENTE_APROVACAO` |
 | `GET` | `/api/empresas` | `SUPER_ADMIN` |
 | `GET` | `/api/empresas/{id}` | `SUPER_ADMIN` ou usuário da própria empresa |
-| `PATCH` | `/api/empresas/{id}/aprovar` | `SUPER_ADMIN` |
-| `PATCH` | `/api/empresas/{id}/suspender` | `SUPER_ADMIN` |
+| `PATCH` | `/api/empresas/{id}/aprovar` | `SUPER_ADMIN` — válido a partir de `PENDENTE_APROVACAO` **ou** `SUSPENSA` (reativação); `409` em qualquer outro status |
+| `PATCH` | `/api/empresas/{id}/suspender` | `SUPER_ADMIN` — válido só a partir de `ATIVA`; `409` em qualquer outro status |
 
 > **`GET /{id}`**: `404` se o ID não existe, `403` se existe mas é de outra empresa — mesmo padrão usado em `Pacientes`/`Motoristas`/`Viagens`/`Atendimentos` (existência checada antes do tenant).
 
@@ -299,7 +299,7 @@ Erros de negócio usam `ResponseStatusException` e retornam o corpo padrão do S
 | `401` | credenciais inválidas no login, token JWT ausente/inválido, ou `X-API-Key` ausente/errada na integração WhatsApp |
 | `403` | conta inativa/bloqueada/não aprovada, ou tentativa de acessar recurso de outra empresa/viagem (autenticado, mas sem permissão) |
 | `404` | recurso não encontrado |
-| `409` | conflito de unicidade (CNPJ, e-mail, CPF, placa, telefone já cadastrados) ou de estado (viagem sem vaga, motorista não aprovado) |
+| `409` | conflito de unicidade (CNPJ, e-mail, CPF, placa, telefone já cadastrados) ou de estado — viagem sem vaga, motorista não aprovado, transição de status inválida (ex.: aprovar quem não está `PENDENTE_APROVACAO`, suspender quem não está `ATIVA`, marcar falta com a viagem ainda `PROGRAMADA`) |
 
 ---
 

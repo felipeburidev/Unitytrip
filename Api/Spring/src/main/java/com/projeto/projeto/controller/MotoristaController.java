@@ -127,6 +127,10 @@ public class MotoristaController {
     public MotoristaResponse aprovar(@PathVariable Long id, @AuthenticationPrincipal AuthenticatedPrincipal principal) {
         tenantGuard.requireSuperAdmin(principal);
         Motorista motorista = buscarOuFalhar(id);
+        if (motorista.getStatusAprovacao() != MotoristaStatusAprovacao.PENDENTE_APROVACAO) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Motorista nao esta pendente de aprovacao (status atual: " + motorista.getStatusAprovacao() + ")");
+        }
         motorista.setStatusAprovacao(MotoristaStatusAprovacao.APROVADO);
         motorista.setStatusDisponibilidade(MotoristaStatusDisponibilidade.DISPONIVEL);
         motorista.setAprovadoPor(usuarioRepository.getReferenceById(principal.id()));
@@ -137,6 +141,10 @@ public class MotoristaController {
     public MotoristaResponse rejeitar(@PathVariable Long id, @AuthenticationPrincipal AuthenticatedPrincipal principal) {
         tenantGuard.requireSuperAdmin(principal);
         Motorista motorista = buscarOuFalhar(id);
+        if (motorista.getStatusAprovacao() != MotoristaStatusAprovacao.PENDENTE_APROVACAO) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Motorista nao esta pendente de aprovacao (status atual: " + motorista.getStatusAprovacao() + ")");
+        }
         motorista.setStatusAprovacao(MotoristaStatusAprovacao.REJEITADO);
         motorista.setAprovadoPor(usuarioRepository.getReferenceById(principal.id()));
         return toResponse(motoristaRepository.save(motorista));

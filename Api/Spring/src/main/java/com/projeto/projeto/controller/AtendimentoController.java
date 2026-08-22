@@ -134,6 +134,14 @@ public class AtendimentoController {
                                              @AuthenticationPrincipal AuthenticatedPrincipal principal) {
         tenantGuard.requireMotorista(principal);
         Atendimento atendimento = buscarAtendimentoDaViagem(viagemId, atendimentoId, principal);
+        // "Faltou" so faz sentido depois que a viagem realmente saiu -- antes disso o
+        // motorista nem esteve no ponto de embarque pra constatar a ausencia. Cancelamento
+        // antecipado (paciente avisa antes) e um caso diferente (status CANCELADO_PACIENTE),
+        // ainda sem endpoint proprio.
+        if (atendimento.getViagem().getStatus() != ViagemStatus.EM_ANDAMENTO) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "So e possivel marcar falta com a viagem EM_ANDAMENTO (status atual: " + atendimento.getViagem().getStatus() + ")");
+        }
         atendimento.setStatusEmbarque(StatusEmbarque.AUSENTE_FALTOU);
         return toResponse(atendimentoRepository.save(atendimento));
     }

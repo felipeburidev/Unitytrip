@@ -106,6 +106,10 @@ public class PacienteController {
         tenantGuard.requireUsuario(principal);
         Paciente paciente = buscarOuFalhar(id);
         tenantGuard.requireSameEmpresaOrSuperAdmin(principal, paciente.getEmpresa().getId());
+        if (paciente.getStatusCadastro() != PacienteStatusCadastro.PENDENTE_APROVACAO) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Paciente nao esta pendente de aprovacao (status atual: " + paciente.getStatusCadastro() + ")");
+        }
 
         paciente.setStatusCadastro(PacienteStatusCadastro.APROVADO);
         paciente.setAprovadoPor(usuarioRepository.getReferenceById(principal.id()));
@@ -119,6 +123,10 @@ public class PacienteController {
         tenantGuard.requireUsuario(principal);
         Paciente paciente = buscarOuFalhar(id);
         tenantGuard.requireSameEmpresaOrSuperAdmin(principal, paciente.getEmpresa().getId());
+        if (paciente.getStatusCadastro() != PacienteStatusCadastro.PENDENTE_APROVACAO) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Paciente nao esta pendente de aprovacao (status atual: " + paciente.getStatusCadastro() + ")");
+        }
 
         paciente.setStatusCadastro(PacienteStatusCadastro.REJEITADO);
         paciente.setMotivoRejeicaoBloqueio(request != null ? request.motivo() : null);

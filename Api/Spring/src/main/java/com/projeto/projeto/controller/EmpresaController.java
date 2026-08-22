@@ -122,6 +122,12 @@ public class EmpresaController {
     public EmpresaResponse aprovar(@PathVariable Long id, @AuthenticationPrincipal AuthenticatedPrincipal principal) {
         tenantGuard.requireSuperAdmin(principal);
         Empresa empresa = buscarOuFalhar(id);
+        // "aprovar" tambem reativa uma empresa SUSPENSA -- sem isso nao existia NENHUM
+        // caminho para trazer uma empresa suspensa de volta a ATIVA.
+        if (empresa.getStatus() != EmpresaStatus.PENDENTE_APROVACAO && empresa.getStatus() != EmpresaStatus.SUSPENSA) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Empresa nao esta pendente de aprovacao nem suspensa (status atual: " + empresa.getStatus() + ")");
+        }
         empresa.setStatus(EmpresaStatus.ATIVA);
         return toResponse(empresaRepository.save(empresa));
     }
@@ -130,6 +136,10 @@ public class EmpresaController {
     public EmpresaResponse suspender(@PathVariable Long id, @AuthenticationPrincipal AuthenticatedPrincipal principal) {
         tenantGuard.requireSuperAdmin(principal);
         Empresa empresa = buscarOuFalhar(id);
+        if (empresa.getStatus() != EmpresaStatus.ATIVA) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Somente empresa ATIVA pode ser suspensa (status atual: " + empresa.getStatus() + ")");
+        }
         empresa.setStatus(EmpresaStatus.SUSPENSA);
         return toResponse(empresaRepository.save(empresa));
     }
