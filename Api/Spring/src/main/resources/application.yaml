@@ -51,4 +51,4 @@ integration:
 # precisar ficar exposto publicamente.
 bot:
   service:
-    url: ${BOT_SERVICE_URL:http://localhost:3001}
+    url: ${BOT_SERVICE_URL:http://localhost:3010}

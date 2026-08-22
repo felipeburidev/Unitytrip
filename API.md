@@ -279,7 +279,7 @@ curl -X POST http://localhost:8080/api/integration/whatsapp/solicitar-transporte
 
 ### QR code no painel da empresa
 
-O QR de pareamento nasce no microserviço Node ([`Bot/`](Bot/), ver [`Bot/README.md`](Bot/README.md)), mas **o frontend nunca fala com o Bot diretamente** — só com a API Spring, que faz o proxy (rotas `/api/empresas/{id}/canal-whatsapp/**`, seção 2). O Spring chama o Bot internamente com a mesma `X-API-Key`; o Bot rejeita (`401`) qualquer chamada sem essa chave, então não dá pra pular o Spring e bater na porta `3001` de fora.
+O QR de pareamento nasce no microserviço Node ([`Bot/`](Bot/), ver [`Bot/README.md`](Bot/README.md)), mas **o frontend nunca fala com o Bot diretamente** — só com a API Spring, que faz o proxy (rotas `/api/empresas/{id}/canal-whatsapp/**`, seção 2). O Spring chama o Bot internamente com a mesma `X-API-Key`; o Bot rejeita (`401`) qualquer chamada sem essa chave, então não dá pra pular o Spring e bater na porta `3010` de fora.
 
 ```
 Painel → POST /api/empresas/{id}/canal-whatsapp/iniciar     (JWT normal)

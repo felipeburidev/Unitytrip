@@ -13,7 +13,7 @@ cp .env.example .env   # ajustar SPRING_API_URL/WHATSAPP_INTEGRATION_API_KEY se 
 npm start                # ou: npm run dev (reinicia sozinho ao salvar)
 ```
 
-Sobe em `http://localhost:3001` (porta configurável via `.env`). Do lado do Spring, `application.yaml` tem `bot.service.url` apontando pra esse endereço (default já é `http://localhost:3001`, sobrescrevível via `BOT_SERVICE_URL`).
+Sobe em `http://localhost:3010` (porta configurável via `.env`). Do lado do Spring, `application.yaml` tem `bot.service.url` apontando pra esse endereço (default já é `http://localhost:3010`, sobrescrevível via `BOT_SERVICE_URL`).
 
 ## Endpoints (chamados pelo Spring, não pelo frontend)
 
@@ -32,7 +32,7 @@ Todos em `/sessoes/**` exigem o header `X-API-Key` com o **mesmo valor** de `int
 
 ## Como o painel da empresa usa isso (via Spring)
 
-O frontend chama só a API Spring — nunca a porta 3001 diretamente:
+O frontend chama só a API Spring — nunca a porta 3010 diretamente:
 
 | Método | Rota (na API Spring) | Equivale a |
 | :--- | :--- | :--- |
