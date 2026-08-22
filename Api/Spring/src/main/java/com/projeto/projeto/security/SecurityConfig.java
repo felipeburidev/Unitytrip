@@ -1,5 +1,8 @@
 package com.projeto.projeto.security;
 
+import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -21,6 +24,8 @@ import java.util.List;
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final ServiceApiKeyFilter serviceApiKeyFilter;
@@ -83,6 +88,19 @@ public class SecurityConfig {
                         // (ServiceApiKeyFilter), ja que quem chama e o microservico Baileys, nao um
                         // usuario com JWT.
                         .anyRequest().authenticated()
+                )
+                .exceptionHandling(exceptions -> exceptions
+                        // Sem essas duas linhas, um 401/403 rejeitado aqui (antes de chegar em
+                        // qualquer controller) fica mudo no console — GlobalExceptionHandler nao
+                        // alcanca isso, pois nao ha excecao Java propagando ate um @ExceptionHandler.
+                        .authenticationEntryPoint((request, response, ex) -> {
+                            log.warn("{} {} -> 401 nao autenticado: {}", request.getMethod(), request.getRequestURI(), ex.getMessage());
+                            response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+                        })
+                        .accessDeniedHandler((request, response, ex) -> {
+                            log.warn("{} {} -> 403 acesso negado: {}", request.getMethod(), request.getRequestURI(), ex.getMessage());
+                            response.sendError(HttpServletResponse.SC_FORBIDDEN);
+                        })
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(serviceApiKeyFilter, UsernamePasswordAuthenticationFilter.class);
