@@ -246,6 +246,50 @@ curl -X PATCH http://localhost:8080/api/viagens/1/passageiros/1/validar-embarque
   -d '{"codigo":"SXM7NR"}'
 ```
 
+### Guia prático pro front: como tratar e criar esses dados
+
+**O que vem em cada `ViagemResponse`** (retornado por `GET /api/viagens`, `GET /api/viagens/{id}` e pelo próprio `POST`):
+
+| Campo | Tipo | Pra que serve na tela |
+| :--- | :--- | :--- |
+| `id` | number | usar nas rotas de `/passageiros`, `/iniciar`, `/finalizar` |
+| `codigoViagem` | string | identificador amigável (`VG-20260825-5389`), só exibição |
+| `dataViagem` | `"YYYY-MM-DD"` | agrupar/filtrar a lista por dia |
+| `horarioSaida` | `"HH:mm:ss"` | ordenar dentro do dia |
+| `motoristaId` / `motoristaNome` | — | exibir sem precisar de outro fetch |
+| `veiculoId` / `veiculoPlaca` | — | idem |
+| `localOrigemId` | number | ponto de partida (buscar nome em `GET /api/locais` se precisar exibir) |
+| `pontoTratamentoDestinoId` / `pontoTratamentoDestinoNome` | — | destino, já vem com nome |
+| `vagasTotais` / `vagasOcupadas` | number | barra de ocupação (`vagasOcupadas / vagasTotais`); `vagasOcupadas == vagasTotais` → esconder o botão de alocar passageiro |
+| `status` | `PROGRAMADA \| EM_ANDAMENTO \| CONCLUIDA \| CANCELADA` | só `PROGRAMADA` aceita novos passageiros (`POST /passageiros` dá `409` fora disso) |
+
+**O que vem em cada `AtendimentoResponse`** (dentro de `GET /api/viagens/{id}/passageiros`):
+
+| Campo | Tipo | Pra que serve na tela |
+| :--- | :--- | :--- |
+| `id` | number | usar em `/validar-embarque` e `/marcar-falta` |
+| `viagemId` / `pacienteId` / `pacienteNome` | — | exibição |
+| `empresaPagadoraId` | number | qual empresa é cobrada por esse passageiro (relevante só pra `SUPER_ADMIN`, que vê passageiros de várias empresas na mesma viagem) |
+| `codigoEmbarque` | string ou `null` | **vem `null` quando quem pediu é o motorista** — o painel do motorista não deve tentar mostrar/copiar esse campo, ele literalmente não existe pra esse papel |
+| `temAcompanhante` | boolean | — |
+| `statusEmbarque` | `AGENDADO \| CONFIRMADO_WPP \| EMBARCADO \| AUSENTE_FALTOU \| CANCELADO_PACIENTE` | cor/badge no card do passageiro |
+| `dataHoraEmbarque` | timestamp ou `null` | preenchido só depois do `validar-embarque` |
+| `valorCobradoEmpresa` / `valorRepasseMotorista` | decimal | tela financeira (fatura da empresa / ganhos do motorista) |
+
+**Como montar a tela de "Criar viagem" (só aparece pra `SUPER_ADMIN`, ADMIN_EMPRESA não tem essa opção):**
+
+1. Buscar as opções dos 5 selects nas rotas de catálogo (essa tela em si só é exibida pra `SUPER_ADMIN`, mas as rotas de catálogo abaixo aceitam qualquer autenticado — só `GET /api/motoristas` exige `SUPER_ADMIN` especificamente):
+   `GET /api/horarios`, `GET /api/motoristas` (filtrar client-side por `statusAprovacao === "APROVADO"`), `GET /api/veiculos` (filtrar por `status === "DISPONIVEL"`), `GET /api/locais`, `GET /api/pontos-tratamento`.
+2. Montar o body do `POST /api/viagens` só com os 6 IDs: `{ dataViagem, horarioId, motoristaId, veiculoId, localOrigemId, pontoTratamentoDestinoId }` — `vagasTotais` e `codigoViagem` são calculados pelo backend, não manda esses campos.
+3. Erros esperados: `404` se algum ID não existe, `409` se o motorista escolhido ainda não está `APROVADO`.
+
+**Importante — viagens também nascem sozinhas, sem ninguém clicar em "Criar viagem":** quando um paciente pede transporte pelo WhatsApp e não existe viagem compatível, a API tenta montar uma automaticamente com a frota disponível (`AgendamentoAutomaticoService`, seção 8). Essa viagem fica **idêntica** a uma criada manualmente — mesmos campos, sem nenhuma flag de origem — e já aparece na próxima vez que o front chamar `GET /api/viagens`. Ou seja: **a lista de viagens do painel não é "só o que a equipe cadastrou"**; trate `GET /api/viagens` sempre como a fonte da verdade e dê um refresh/poll periódico nela (a cada 30-60s, por exemplo) em vez de confiar só no que o próprio front criou na sessão.
+
+**Como alocar um paciente manualmente numa viagem** (fluxo de atendente/recepção, alternativa ao paciente pedir pelo WhatsApp):
+
+1. `POST /api/viagens/{viagemId}/passageiros` com `{ pacienteId, temAcompanhante?, nomeAcompanhante?, cpfAcompanhante? }`, token de `ADMIN_EMPRESA`/`OPERADOR`/`REGULADOR` — só funciona se o paciente for da **mesma empresa** de quem está logado (`403` senão) e estiver `APROVADO` (`409` senão).
+2. A resposta já traz `codigoEmbarque` pronto — é esse código que a recepção repassa ao paciente (por telefone, papel etc.), **nunca** ao motorista.
+
 ---
 
 ## 8. Integração WhatsApp (Baileys) — API de serviço
