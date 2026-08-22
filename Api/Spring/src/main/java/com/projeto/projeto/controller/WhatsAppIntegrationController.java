@@ -124,7 +124,7 @@ public class WhatsAppIntegrationController {
 
     @GetMapping("/pacientes/status")
     public PacienteStatusResponse statusPaciente(@RequestParam String telefone, @RequestParam Long empresaId) {
-        Optional<Paciente> pacienteOpt = pacienteRepository.findByTelefoneWhatsapp(telefone);
+        Optional<Paciente> pacienteOpt = buscarPacientePorTelefone(telefone);
         if (pacienteOpt.isEmpty()) {
             return new PacienteStatusResponse("NAO_CADASTRADO", null, null, null);
         }
@@ -143,7 +143,7 @@ public class WhatsAppIntegrationController {
 
     @PostMapping("/solicitar-transporte")
     public ResponseEntity<SolicitarTransporteResponse> solicitarTransporte(@Valid @RequestBody SolicitarTransporteRequest request) {
-        Paciente paciente = pacienteRepository.findByTelefoneWhatsapp(request.telefonePaciente())
+        Paciente paciente = buscarPacientePorTelefone(request.telefonePaciente())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Paciente nao cadastrado"));
         if (paciente.getStatusCadastro() != PacienteStatusCadastro.APROVADO) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Paciente ainda nao aprovado");
@@ -196,6 +196,44 @@ public class WhatsAppIntegrationController {
                 null,
                 "Viagem confirmada."
         ));
+    }
+
+    /**
+     * Numeros brasileiros de celular oscilam entre 12 e 13 digitos (com/sem
+     * o "nono digito") dependendo de como a operadora ou o proprio WhatsApp
+     * normaliza o numero no JID -- o mesmo paciente pode chegar como
+     * 5575999185880 ou 557599185880. Tenta o valor exato primeiro e, se nao
+     * achar, tenta a variante alternando esse digito antes de desistir.
+     */
+    private Optional<Paciente> buscarPacientePorTelefone(String telefone) {
+        Optional<Paciente> direto = pacienteRepository.findByTelefoneWhatsapp(telefone);
+        if (direto.isPresent()) {
+            return direto;
+        }
+        String variante = variarNonoDigito(telefone);
+        if (variante == null) {
+            return Optional.empty();
+        }
+        return pacienteRepository.findByTelefoneWhatsapp(variante);
+    }
+
+    private String variarNonoDigito(String telefone) {
+        if (telefone == null || !telefone.startsWith("55")) {
+            return null;
+        }
+        String restante = telefone.substring(2);
+        if (restante.length() < 10 || restante.length() > 11) {
+            return null;
+        }
+        String ddd = restante.substring(0, 2);
+        String numeroLocal = restante.substring(2);
+        if (numeroLocal.length() == 9 && numeroLocal.charAt(0) == '9') {
+            return "55" + ddd + numeroLocal.substring(1);
+        }
+        if (numeroLocal.length() == 8) {
+            return "55" + ddd + "9" + numeroLocal;
+        }
+        return null;
     }
 
     private Turno parseTurno(String turno) {
