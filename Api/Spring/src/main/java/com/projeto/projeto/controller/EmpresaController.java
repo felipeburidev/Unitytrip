@@ -3,15 +3,21 @@ package com.projeto.projeto.controller;
 import com.projeto.projeto.dto.EmpresaCreateRequest;
 import com.projeto.projeto.dto.EmpresaResponse;
 import com.projeto.projeto.model.Empresa;
+import com.projeto.projeto.model.Usuario;
 import com.projeto.projeto.model.enums.EmpresaStatus;
 import com.projeto.projeto.model.enums.EmpresaTipo;
+import com.projeto.projeto.model.enums.UsuarioPerfil;
+import com.projeto.projeto.model.enums.UsuarioStatus;
 import com.projeto.projeto.repository.EmpresaRepository;
+import com.projeto.projeto.repository.UsuarioRepository;
 import com.projeto.projeto.security.AuthenticatedPrincipal;
 import com.projeto.projeto.security.TenantGuard;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,17 +37,32 @@ public class EmpresaController {
     private static final BigDecimal COMISSAO_PADRAO_PLATAFORMA = new BigDecimal("20.00");
 
     private final EmpresaRepository empresaRepository;
+    private final UsuarioRepository usuarioRepository;
+    private final PasswordEncoder passwordEncoder;
     private final TenantGuard tenantGuard;
 
-    public EmpresaController(EmpresaRepository empresaRepository, TenantGuard tenantGuard) {
+    public EmpresaController(EmpresaRepository empresaRepository, UsuarioRepository usuarioRepository,
+                              PasswordEncoder passwordEncoder, TenantGuard tenantGuard) {
         this.empresaRepository = empresaRepository;
+        this.usuarioRepository = usuarioRepository;
+        this.passwordEncoder = passwordEncoder;
         this.tenantGuard = tenantGuard;
     }
 
+    /**
+     * Autocadastro completo de município/clínica: cria a empresa
+     * (PENDENTE_APROVACAO) e, no mesmo passo, o primeiro usuário
+     * ADMIN_EMPRESA que vai gerenciá-la — com a senha passando pelo
+     * PasswordEncoder real (BCrypt), não por um hash inserido manualmente.
+     */
+    @Transactional
     @PostMapping
     public ResponseEntity<EmpresaResponse> cadastrar(@Valid @RequestBody EmpresaCreateRequest request) {
         if (empresaRepository.findByCnpj(request.cnpj()).isPresent()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "CNPJ ja cadastrado");
+        }
+        if (usuarioRepository.findByEmail(request.adminEmail()).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "E-mail do administrador ja cadastrado");
         }
 
         Empresa empresa = Empresa.builder()
@@ -56,9 +77,19 @@ public class EmpresaController {
                 .percentualComissaoPlataforma(COMISSAO_PADRAO_PLATAFORMA)
                 .status(EmpresaStatus.PENDENTE_APROVACAO)
                 .build();
-
         empresa = empresaRepository.save(empresa);
-        return ResponseEntity.status(HttpStatus.CREATED).body(toResponse(empresa));
+
+        Usuario admin = Usuario.builder()
+                .empresa(empresa)
+                .nome(request.adminNome())
+                .email(request.adminEmail())
+                .senhaHash(passwordEncoder.encode(request.adminSenha()))
+                .perfil(UsuarioPerfil.ADMIN_EMPRESA)
+                .status(UsuarioStatus.ATIVO)
+                .build();
+        admin = usuarioRepository.save(admin);
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(toResponse(empresa, admin));
     }
 
     @GetMapping
@@ -105,6 +136,10 @@ public class EmpresaController {
     }
 
     private EmpresaResponse toResponse(Empresa empresa) {
+        return toResponse(empresa, null);
+    }
+
+    private EmpresaResponse toResponse(Empresa empresa, Usuario admin) {
         return new EmpresaResponse(
                 empresa.getId(),
                 empresa.getNome(),
@@ -115,7 +150,9 @@ public class EmpresaController {
                 empresa.getStatus().name(),
                 empresa.getValorPadraoRepasseMotorista(),
                 empresa.getPercentualComissaoPlataforma(),
-                empresa.getCriadoEm()
+                empresa.getCriadoEm(),
+                admin != null ? admin.getId() : null,
+                admin != null ? admin.getEmail() : null
         );
     }
 }

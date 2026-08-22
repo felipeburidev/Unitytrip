@@ -13,6 +13,8 @@ public record EmpresaResponse(
         String status,
         BigDecimal valorPadraoRepasseMotorista,
         BigDecimal percentualComissaoPlataforma,
-        LocalDateTime criadoEm
+        LocalDateTime criadoEm,
+        Long usuarioAdminId,
+        String usuarioAdminEmail
 ) {
 }

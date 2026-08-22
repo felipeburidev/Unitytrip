@@ -76,7 +76,7 @@ Erros: `401` credenciais inválidas · `403` motorista ainda não aprovado pela 
 
 | Método | Rota | Quem pode |
 | :--- | :--- | :--- |
-| `POST` | `/api/empresas` | **Público** — autocadastro, entra como `PENDENTE_APROVACAO` |
+| `POST` | `/api/empresas` | **Público** — autocadastro completo (empresa + primeiro usuário `ADMIN_EMPRESA`), entra como `PENDENTE_APROVACAO` |
 | `GET` | `/api/empresas` | `SUPER_ADMIN` |
 | `GET` | `/api/empresas/{id}` | `SUPER_ADMIN` ou usuário da própria empresa |
 | `PATCH` | `/api/empresas/{id}/aprovar` | `SUPER_ADMIN` |
@@ -93,14 +93,19 @@ Erros: `401` credenciais inválidas · `403` motorista ainda não aprovado pela 
 | `emailContato` | string | não |
 | `telefoneContato` | string | não |
 | `valorPadraoRepasseMotorista` | decimal | sim — quanto a empresa paga por passageiro transportado |
+| `adminNome` | string | sim — nome do primeiro usuário (`ADMIN_EMPRESA`) dessa empresa |
+| `adminEmail` | string (único, formato e-mail) | sim |
+| `adminSenha` | string (min. 8 chars) | sim — vai para o `PasswordEncoder` (BCrypt) real, não é armazenada em texto puro |
 
-`percentualComissaoPlataforma` é definido pela plataforma no cadastro (padrão `20.00`), não pelo tenant. `status` nasce `PENDENTE_APROVACAO`.
+`percentualComissaoPlataforma` é definido pela plataforma no cadastro (padrão `20.00`), não pelo tenant. `status` da empresa nasce `PENDENTE_APROVACAO` — o usuário admin já é criado com `status: ATIVO` e consegue logar imediatamente (o que ele não consegue fazer ainda, por causa da empresa pendente, é qualquer ação que dependa de outro tenant já aprovado ter interagido com a empresa dele — na prática, dá para logar e já ir preparando cadastros).
 
 ```bash
 curl -X POST http://localhost:8080/api/empresas \
   -H "Content-Type: application/json" \
-  -d '{"nome":"Prefeitura de Feira de Santana","tipo":"PREFEITURA","cnpj":"22333444000199","cidade":"Feira de Santana","estado":"BA","valorPadraoRepasseMotorista":15.00}'
+  -d '{"nome":"Prefeitura de Feira de Santana","tipo":"PREFEITURA","cnpj":"22333444000199","cidade":"Feira de Santana","estado":"BA","valorPadraoRepasseMotorista":15.00,"adminNome":"Gestora","adminEmail":"gestora@feiradesantana.ba.gov.br","adminSenha":"senhaforte123"}'
 ```
+
+A resposta traz `usuarioAdminId`/`usuarioAdminEmail` confirmando o login criado (só nesse endpoint — nas demais rotas de empresa esses dois campos vêm `null`, já que uma empresa pode ter vários usuários e não há um "admin único" fixo).
 
 ---
 
@@ -114,7 +119,7 @@ curl -X POST http://localhost:8080/api/empresas \
 
 **`UsuarioCreateRequest`:** `nome`, `email`, `senha` (min. 8 chars), `perfil` (`SUPER_ADMIN`\|`ADMIN_EMPRESA`\|`OPERADOR`\|`REGULADOR`), `empresaId` (ignorado se quem chama não for `SUPER_ADMIN` — usa a empresa de quem está logado).
 
-> **Bootstrap:** não existe autocadastro de `usuarios`. O primeiro `ADMIN_EMPRESA` de uma empresa recém-aprovada é criado pelo `SUPER_ADMIN` via este endpoint. O primeiro `SUPER_ADMIN` da plataforma precisa ser inserido direto no banco (`senha_hash` em BCrypt, `empresa_id = NULL`) — não há rota pública para isso, de propósito.
+> **Bootstrap:** este endpoint (`/api/usuarios`) exige autenticação, então serve para uma empresa já existente adicionar mais usuários (`OPERADOR`, `REGULADOR`, outro `ADMIN_EMPRESA`) à própria equipe. O **primeiro** `ADMIN_EMPRESA` de uma empresa é criado junto com ela, no autocadastro de `POST /api/empresas` (seção 2) — não precisa de `SUPER_ADMIN` para isso. O primeiro `SUPER_ADMIN` da plataforma continua sendo exceção: precisa ser inserido direto no banco (`senha_hash` em BCrypt, `empresa_id = NULL`) — não há rota pública para criar um super admin, de propósito.
 
 ```bash
 curl -X POST http://localhost:8080/api/usuarios \
