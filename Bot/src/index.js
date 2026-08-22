@@ -3,6 +3,17 @@ import cors from 'cors';
 import { config } from './config.js';
 import { iniciarSessao, statusSessao, encerrarSessao } from './sessionManager.js';
 
+// O Baileys lida com criptografia (libsignal) em callbacks internos que
+// nao passam pelos nossos try/catch -- uma sessao de criptografia
+// dessincronizada (comum com o volume de mensagens de grupo) lanca um erro
+// que, sem isso, derruba o processo inteiro e mata a sessao de todo mundo.
+process.on('uncaughtException', (err) => {
+    console.error('[uncaughtException]', err);
+});
+process.on('unhandledRejection', (err) => {
+    console.error('[unhandledRejection]', err);
+});
+
 const app = express();
 app.use(cors());
 app.use(express.json());

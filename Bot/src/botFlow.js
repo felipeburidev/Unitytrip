@@ -1,5 +1,11 @@
 import { config } from './config.js';
-import { statusPaciente, solicitarTransporte } from './springClient.js';
+import { statusPaciente, solicitarTransporte, listarPontosTratamento } from './springClient.js';
+
+const NOMES_TURNO = { MATUTINO: 'Manha', VESPERTINO: 'Tarde', NOTURNO: 'Noite' };
+const TTL_CONVERSA_MS = 15 * 60 * 1000;
+
+// telefone -> { etapa, destinos, destinoId, destinoNome, data, turno, atualizadoEm }
+const conversas = new Map();
 
 function extrairTexto(msg) {
     return msg.message?.conversation
@@ -8,79 +14,255 @@ function extrairTexto(msg) {
 }
 
 function numeroDoRemetente(msg) {
-    // JID no formato "5571999998888@s.whatsapp.net"
+    // Contas com LID (Linked Identity) chegam com remoteJid opaco
+    // ("261671016738975@lid"), sem relacao com o numero de telefone -- o
+    // Baileys expoe o numero real em key.senderPn (ou participantPn em
+    // grupos) nesses casos. Em contas sem LID, remoteJid ja e o proprio
+    // numero ("5571999998888@s.whatsapp.net").
+    const numeroTelefone = msg.key.senderPn || msg.key.participantPn;
+    if (numeroTelefone) {
+        return numeroTelefone.split('@')[0];
+    }
     return msg.key.remoteJid?.split('@')[0];
 }
 
+function normalizar(texto) {
+    return texto.trim().toLowerCase();
+}
+
+function ehCancelamento(texto) {
+    return ['cancelar', 'sair', 'parar'].includes(normalizar(texto));
+}
+
+function formatarISO(data) {
+    const ano = data.getFullYear();
+    const mes = String(data.getMonth() + 1).padStart(2, '0');
+    const dia = String(data.getDate()).padStart(2, '0');
+    return `${ano}-${mes}-${dia}`;
+}
+
+function formatarBR(dataIso) {
+    const [ano, mes, dia] = dataIso.split('-');
+    return `${dia}/${mes}/${ano}`;
+}
+
+/** Aceita "hoje", "amanha" e datas nos formatos DD/MM ou DD/MM/AAAA. */
+function interpretarData(texto) {
+    const t = normalizar(texto);
+    const hoje = new Date();
+    if (t === 'hoje') {
+        return formatarISO(hoje);
+    }
+    if (t === 'amanha' || t === 'amanhã') {
+        const amanha = new Date(hoje);
+        amanha.setDate(amanha.getDate() + 1);
+        return formatarISO(amanha);
+    }
+    const match = t.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+    if (!match) {
+        return null;
+    }
+    const dia = Number(match[1]);
+    const mes = Number(match[2]);
+    let ano = match[3] ? Number(match[3]) : hoje.getFullYear();
+    if (ano < 100) {
+        ano += 2000;
+    }
+    const data = new Date(ano, mes - 1, dia);
+    if (data.getFullYear() !== ano || data.getMonth() !== mes - 1 || data.getDate() !== dia) {
+        return null;
+    }
+    return formatarISO(data);
+}
+
+/** Aceita o numero da opcao (1/2/3) ou a palavra (manha/tarde/noite). */
+function interpretarTurno(texto) {
+    const t = normalizar(texto);
+    if (t === '1' || t.startsWith('manh')) return 'MATUTINO';
+    if (t === '2' || t.startsWith('tarde')) return 'VESPERTINO';
+    if (t === '3' || t.startsWith('noite')) return 'NOTURNO';
+    return null;
+}
+
+function conversaAtiva(telefone) {
+    const estado = conversas.get(telefone);
+    if (!estado) {
+        return null;
+    }
+    if (Date.now() - estado.atualizadoEm > TTL_CONVERSA_MS) {
+        conversas.delete(telefone);
+        return null;
+    }
+    return estado;
+}
+
+function salvarEstado(telefone, estado) {
+    estado.atualizadoEm = Date.now();
+    conversas.set(telefone, estado);
+}
+
+async function enviar(sock, jid, texto) {
+    await sock.sendMessage(jid, { text: texto });
+}
+
+async function iniciarSolicitacao(sock, jid, telefone) {
+    let destinos;
+    try {
+        destinos = await listarPontosTratamento();
+    } catch {
+        await enviar(sock, jid, 'Nao consegui consultar as unidades de destino agora. Tente novamente em instantes.');
+        return;
+    }
+
+    if (destinos.length === 0) {
+        await enviar(sock, jid, 'Nao ha nenhuma unidade de destino cadastrada no momento. Entre em contato com a equipe.');
+        return;
+    }
+
+    if (destinos.length === 1) {
+        salvarEstado(telefone, { etapa: 'AGUARDANDO_DATA', destinoId: destinos[0].id, destinoNome: destinos[0].nome });
+        await enviar(sock, jid,
+            `Vou agendar seu transporte para *${destinos[0].nome}*.\n\n`
+            + 'Para qual dia? Responda por exemplo: hoje, amanha ou 25/08.');
+        return;
+    }
+
+    const lista = destinos.map((d, i) => `${i + 1} - ${d.nome} (${d.cidade})`).join('\n');
+    salvarEstado(telefone, { etapa: 'AGUARDANDO_DESTINO', destinos });
+    await enviar(sock, jid, `Para qual unidade voce precisa ir?\n\n${lista}`);
+}
+
+async function processarEtapa(sock, jid, telefone, texto, estado) {
+    if (estado.etapa === 'AGUARDANDO_DESTINO') {
+        const indice = Number(normalizar(texto)) - 1;
+        const destino = estado.destinos[indice];
+        if (!destino) {
+            await enviar(sock, jid, `Nao entendi. Digite o numero da unidade, de 1 a ${estado.destinos.length}.`);
+            return;
+        }
+        estado.destinoId = destino.id;
+        estado.destinoNome = destino.nome;
+        estado.etapa = 'AGUARDANDO_DATA';
+        salvarEstado(telefone, estado);
+        await enviar(sock, jid, 'Para qual dia? Responda por exemplo: hoje, amanha ou 25/08.');
+        return;
+    }
+
+    if (estado.etapa === 'AGUARDANDO_DATA') {
+        const dataIso = interpretarData(texto);
+        if (!dataIso) {
+            await enviar(sock, jid, 'Nao entendi a data. Responda por exemplo: hoje, amanha ou 25/08.');
+            return;
+        }
+        estado.data = dataIso;
+        estado.etapa = 'AGUARDANDO_TURNO';
+        salvarEstado(telefone, estado);
+        await enviar(sock, jid, 'Qual periodo?\n\n1 - Manha\n2 - Tarde\n3 - Noite');
+        return;
+    }
+
+    if (estado.etapa === 'AGUARDANDO_TURNO') {
+        const turno = interpretarTurno(texto);
+        if (!turno) {
+            await enviar(sock, jid, 'Nao entendi. Digite 1 para Manha, 2 para Tarde ou 3 para Noite.');
+            return;
+        }
+        estado.turno = turno;
+        estado.etapa = 'AGUARDANDO_CONFIRMACAO';
+        salvarEstado(telefone, estado);
+        await enviar(sock, jid,
+            `Confirma o agendamento?\n\n`
+            + `Destino: ${estado.destinoNome}\n`
+            + `Data: ${formatarBR(estado.data)}\n`
+            + `Periodo: ${NOMES_TURNO[turno]}\n\n`
+            + 'Responda SIM para confirmar ou NAO para cancelar.');
+        return;
+    }
+
+    if (estado.etapa === 'AGUARDANDO_CONFIRMACAO') {
+        const escolha = normalizar(texto);
+        if (escolha.startsWith('n')) {
+            conversas.delete(telefone);
+            await enviar(sock, jid, 'Tudo bem, agendamento cancelado. Quando precisar, e so me chamar de novo.');
+            return;
+        }
+        if (!escolha.startsWith('s')) {
+            await enviar(sock, jid, 'Responda SIM para confirmar ou NAO para cancelar.');
+            return;
+        }
+
+        conversas.delete(telefone);
+        try {
+            const resultado = await solicitarTransporte({
+                telefonePaciente: telefone,
+                pontoTratamentoDestinoId: estado.destinoId,
+                dataPretendida: estado.data,
+                turnoPretendido: estado.turno,
+            });
+            const mensagemFinal = resultado.alocado
+                ? `Viagem confirmada para ${formatarBR(resultado.dataViagem)} as ${resultado.horarioSaida}, com ${resultado.motoristaNome} (${resultado.veiculoPlaca}).\n\n`
+                    + `Seu codigo de embarque: *${resultado.codigoEmbarque}*\nApresente esse codigo ao motorista na hora do embarque.`
+                : resultado.mensagem;
+            await enviar(sock, jid, mensagemFinal);
+        } catch {
+            await enviar(sock, jid, 'Nao consegui processar sua solicitacao agora. Tente novamente em instantes.');
+        }
+    }
+}
+
 /**
- * Fluxo minimo do bot: identifica o paciente pelo telefone (ja resolvido
- * para a empresa do canal que recebeu a mensagem), reage conforme o status
- * (nao cadastrado / outra empresa / pendente / aprovado), e para aprovados
- * aceita um comando simples de solicitacao de transporte. Um menu
- * interativo de verdade (botoes/listas do WhatsApp) fica pra proxima
- * iteracao -- aqui e so o suficiente pra exercitar a API ponta a ponta.
+ * Fluxo do bot: identifica o paciente pelo telefone (ja resolvido para a
+ * empresa do canal que recebeu a mensagem), reage conforme o status (nao
+ * cadastrado / outra empresa / pendente / aprovado) e, para aprovados,
+ * conduz uma conversa guiada passo a passo (destino, data, periodo,
+ * confirmacao) em vez de exigir um comando com sintaxe fixa -- pensado para
+ * ser facil de usar por um paciente sem familiaridade com tecnologia.
  */
 export async function tratarMensagem(sock, empresaId, msg) {
     const telefone = numeroDoRemetente(msg);
     const texto = extrairTexto(msg).trim();
-    if (!telefone) return;
+    if (!telefone || !texto) return;
 
-    const status = await statusPaciente(telefone, empresaId);
+    const jid = msg.key.remoteJid;
+    const emConversa = conversaAtiva(telefone);
 
-    if (status.status === 'NAO_CADASTRADO') {
-        await sock.sendMessage(msg.key.remoteJid, {
-            text: 'Ola! Nao encontramos seu cadastro. Faca seu pre-cadastro pelo portal: '
-                + `${config.portalCadastroUrl}?empresa=${empresaId}&tel=${telefone}`,
-        });
-        return;
-    }
-
-    if (status.status === 'CADASTRADO_OUTRA_EMPRESA') {
-        await sock.sendMessage(msg.key.remoteJid, {
-            text: 'Este numero de WhatsApp atende outra organizacao. Procure o canal correto para o seu atendimento.',
-        });
-        return;
-    }
-
-    if (status.status === 'PENDENTE_APROVACAO') {
-        await sock.sendMessage(msg.key.remoteJid, {
-            text: `Ola, ${status.nome}! Seu cadastro ainda esta em analise. Avisamos por aqui assim que for aprovado.`,
-        });
-        return;
-    }
-
-    if (status.status !== 'APROVADO') {
-        await sock.sendMessage(msg.key.remoteJid, {
-            text: 'Nao foi possivel confirmar seu cadastro no momento. Entre em contato com a equipe.',
-        });
-        return;
-    }
-
-    const partes = texto.split(/\s+/);
-    if (partes[0]?.toUpperCase() === 'TRANSPORTE' && partes.length === 4) {
-        const [, destinoId, data, turno] = partes;
-        try {
-            const resultado = await solicitarTransporte({
-                telefonePaciente: telefone,
-                pontoTratamentoDestinoId: Number(destinoId),
-                dataPretendida: data,
-                turnoPretendido: turno.toUpperCase(),
-            });
-            const resposta = resultado.alocado
-                ? `Viagem confirmada para ${resultado.dataViagem} as ${resultado.horarioSaida}, com ${resultado.motoristaNome} (${resultado.veiculoPlaca}). Seu codigo de embarque: *${resultado.codigoEmbarque}*. Apresente esse codigo ao motorista.`
-                : resultado.mensagem;
-            await sock.sendMessage(msg.key.remoteJid, { text: resposta });
-        } catch (err) {
-            await sock.sendMessage(msg.key.remoteJid, {
-                text: 'Nao consegui processar sua solicitacao agora. Tente novamente em instantes.',
-            });
+    if (ehCancelamento(texto)) {
+        if (emConversa) {
+            conversas.delete(telefone);
+            await enviar(sock, jid, 'Agendamento cancelado. Quando precisar, e so me chamar de novo.');
         }
         return;
     }
 
-    await sock.sendMessage(msg.key.remoteJid, {
-        text: `Ola, ${status.nome}! Para solicitar transporte, envie:\n`
-            + 'TRANSPORTE <id do destino> <data AAAA-MM-DD> <turno: MATUTINO|VESPERTINO|NOTURNO>\n\n'
-            + 'Exemplo: TRANSPORTE 2 2026-08-28 MATUTINO',
-    });
+    if (emConversa) {
+        await processarEtapa(sock, jid, telefone, texto, emConversa);
+        return;
+    }
+
+    const status = await statusPaciente(telefone, empresaId);
+
+    if (status.status === 'NAO_CADASTRADO') {
+        await enviar(sock, jid,
+            'Ola! Nao encontramos seu cadastro. Faca seu pre-cadastro pelo portal: '
+            + `${config.portalCadastroUrl}?empresa=${empresaId}&tel=${telefone}`);
+        return;
+    }
+
+    if (status.status === 'CADASTRADO_OUTRA_EMPRESA') {
+        await enviar(sock, jid, 'Este numero de WhatsApp atende outra organizacao. Procure o canal correto para o seu atendimento.');
+        return;
+    }
+
+    if (status.status === 'PENDENTE_APROVACAO') {
+        await enviar(sock, jid, `Ola, ${status.nome}! Seu cadastro ainda esta em analise. Avisamos por aqui assim que for aprovado.`);
+        return;
+    }
+
+    if (status.status !== 'APROVADO') {
+        await enviar(sock, jid, 'Nao foi possivel confirmar seu cadastro no momento. Entre em contato com a equipe.');
+        return;
+    }
+
+    await enviar(sock, jid, `Ola, ${status.nome}! Vou te ajudar a marcar seu transporte.`);
+    await iniciarSolicitacao(sock, jid, telefone);
 }

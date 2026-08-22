@@ -259,8 +259,11 @@ O microserviço Baileys (Node.js, separado deste projeto) fala com o Spring por 
 | :--- | :--- | :--- |
 | `GET` | `/api/integration/whatsapp/canal?numero=<numeroWhatsapp>` | Resolve qual empresa é dona do número que recebeu a mensagem |
 | `GET` | `/api/integration/whatsapp/pacientes/status?telefone=&empresaId=` | Status do paciente **nessa empresa especificamente** — ver valores abaixo |
-| `POST` | `/api/integration/whatsapp/solicitar-transporte` | Tenta alocar o paciente numa viagem compatível (mesma data/destino/turno com vaga); se não achar, cria uma `SolicitacaoTransporte` pendente |
+| `GET` | `/api/integration/whatsapp/pontos-tratamento` | Lista `{id, nome, cidade}` dos destinos ativos, para o bot montar o menu de escolha |
+| `POST` | `/api/integration/whatsapp/solicitar-transporte` | Tenta alocar o paciente numa viagem compatível (mesma data/destino/turno com vaga); se não achar, **agenda automaticamente** com motorista/veículo/local disponíveis (ver abaixo); só cai numa `SolicitacaoTransporte` pendente se a frota não tiver ninguém livre |
 | `PUT` | `/api/integration/whatsapp/canais/{empresaId}` | Chamado pelo microserviço Node quando a sessão pareia/desconecta — grava `numeroWhatsapp`/`sessionId`/`statusConexao`. Primeira chamada de uma empresa exige `numeroWhatsapp` **e** `sessionId` (`409` se faltar); chamadas seguintes podem mandar só o campo que mudou |
+
+Tanto `/pacientes/status` quanto `/solicitar-transporte` toleram o telefone chegar com ou sem o "nono dígito" do celular (`5575999185880` ou `557599185880`) — tentam a variante alternativa antes de dar `NAO_CADASTRADO`, já que o WhatsApp normaliza esse dígito de formas diferentes dependendo da conta.
 
 **`GET /pacientes/status`** retorna um destes em `status`:
 - `NAO_CADASTRADO` — bot deve mandar link de pré-cadastro (com `empresaId` já travado no número contatado)
@@ -270,6 +273,8 @@ O microserviço Baileys (Node.js, separado deste projeto) fala com o Spring por 
 **`POST /solicitar-transporte`** — body `SolicitarTransporteRequest`: `telefonePaciente`, `pontoTratamentoDestinoId`, `dataPretendida`, `turnoPretendido`. Resposta:
 - `alocado: true` → `codigoEmbarque`, `viagemId`, `dataViagem`, `horarioSaida`, `motoristaNome`, `veiculoPlaca` prontos para a mensagem de confirmação
 - `alocado: false` → `solicitacaoId` (entrou na fila, a equipe aloca manualmente depois)
+
+**Agendamento automático** (`AgendamentoAutomaticoService`): se não existe viagem `PROGRAMADA` com vaga para o destino/data/turno pedidos, o serviço tenta montar uma sozinho antes de desistir — pega o primeiro `Horario` ativo daquele turno, o primeiro motorista `APROVADO`+`DISPONIVEL` com veículo próprio `DISPONIVEL` e sem outra viagem no mesmo dia/horário, e um `Local` ativo (preferindo o marcado como `pontoDeEncontroPadrao`). Só cai na fila de espera manual se a frota realmente não tiver ninguém livre pra esse turno.
 
 ```bash
 curl -X POST http://localhost:8080/api/integration/whatsapp/solicitar-transporte \

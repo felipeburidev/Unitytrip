@@ -3,6 +3,7 @@ package com.projeto.projeto.controller;
 import com.projeto.projeto.dto.AtualizarCanalRequest;
 import com.projeto.projeto.dto.CanalResponse;
 import com.projeto.projeto.dto.PacienteStatusResponse;
+import com.projeto.projeto.dto.PontoTratamentoResumoResponse;
 import com.projeto.projeto.dto.SolicitarTransporteRequest;
 import com.projeto.projeto.dto.SolicitarTransporteResponse;
 import com.projeto.projeto.model.Atendimento;
@@ -18,13 +19,13 @@ import com.projeto.projeto.model.enums.SolicitacaoStatus;
 import com.projeto.projeto.model.enums.StatusConexaoWhatsapp;
 import com.projeto.projeto.model.enums.StatusEmbarque;
 import com.projeto.projeto.model.enums.Turno;
-import com.projeto.projeto.model.enums.ViagemStatus;
 import com.projeto.projeto.repository.EmpresaRepository;
 import com.projeto.projeto.repository.PacienteRepository;
 import com.projeto.projeto.repository.PontoTratamentoRepository;
 import com.projeto.projeto.repository.SolicitacaoTransporteRepository;
 import com.projeto.projeto.repository.ViagemRepository;
 import com.projeto.projeto.repository.WhatsappCanalEmpresaRepository;
+import com.projeto.projeto.service.AgendamentoAutomaticoService;
 import com.projeto.projeto.service.AtendimentoAllocationService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -40,6 +41,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -61,6 +63,7 @@ public class WhatsAppIntegrationController {
     private final SolicitacaoTransporteRepository solicitacaoRepository;
     private final PontoTratamentoRepository pontoTratamentoRepository;
     private final AtendimentoAllocationService allocationService;
+    private final AgendamentoAutomaticoService agendamentoAutomaticoService;
 
     public WhatsAppIntegrationController(WhatsappCanalEmpresaRepository canalRepository,
                                           EmpresaRepository empresaRepository,
@@ -68,7 +71,8 @@ public class WhatsAppIntegrationController {
                                           ViagemRepository viagemRepository,
                                           SolicitacaoTransporteRepository solicitacaoRepository,
                                           PontoTratamentoRepository pontoTratamentoRepository,
-                                          AtendimentoAllocationService allocationService) {
+                                          AtendimentoAllocationService allocationService,
+                                          AgendamentoAutomaticoService agendamentoAutomaticoService) {
         this.canalRepository = canalRepository;
         this.empresaRepository = empresaRepository;
         this.pacienteRepository = pacienteRepository;
@@ -76,6 +80,15 @@ public class WhatsAppIntegrationController {
         this.solicitacaoRepository = solicitacaoRepository;
         this.pontoTratamentoRepository = pontoTratamentoRepository;
         this.allocationService = allocationService;
+        this.agendamentoAutomaticoService = agendamentoAutomaticoService;
+    }
+
+    @GetMapping("/pontos-tratamento")
+    public List<PontoTratamentoResumoResponse> pontosTratamento() {
+        return pontoTratamentoRepository.findAll().stream()
+                .filter(PontoTratamento::isAtivo)
+                .map(p -> new PontoTratamentoResumoResponse(p.getId(), p.getNome(), p.getCidade()))
+                .toList();
     }
 
     @GetMapping("/canal")
@@ -154,13 +167,8 @@ public class WhatsAppIntegrationController {
 
         Turno turno = parseTurno(request.turnoPretendido());
 
-        Optional<Viagem> viagemCompativel = viagemRepository.findAll().stream()
-                .filter(v -> v.getStatus() == ViagemStatus.PROGRAMADA)
-                .filter(v -> v.getDataViagem().equals(request.dataPretendida()))
-                .filter(v -> v.getPontoTratamentoDestino().getId().equals(destino.getId()))
-                .filter(v -> v.getHorario().getTurno() == turno)
-                .filter(v -> v.getVagasOcupadas() < v.getVagasTotais())
-                .findFirst();
+        Optional<Viagem> viagemCompativel = agendamentoAutomaticoService.encontrarOuCriarViagem(
+                destino, request.dataPretendida(), turno);
 
         if (viagemCompativel.isEmpty()) {
             SolicitacaoTransporte solicitacao = SolicitacaoTransporte.builder()

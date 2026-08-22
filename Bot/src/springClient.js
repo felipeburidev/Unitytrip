@@ -19,6 +19,11 @@ export async function solicitarTransporte(payload) {
     return data;
 }
 
+export async function listarPontosTratamento() {
+    const { data } = await http.get('/api/integration/whatsapp/pontos-tratamento');
+    return data;
+}
+
 export async function atualizarCanal(empresaId, payload) {
     const { data } = await http.put(`/api/integration/whatsapp/canais/${empresaId}`, payload);
     return data;

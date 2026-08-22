@@ -7,4 +7,5 @@ import java.util.List;
 
 public interface LocalRepository extends JpaRepository<Local, Long> {
     List<Local> findByCidade(String cidade);
+    List<Local> findByAtivoTrue();
 }
