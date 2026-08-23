@@ -1,0 +1,54 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: nextrip_claude
+
+  datasource:
+    url: jdbc:mysql://localhost:3306/nextrip_claude?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:12345678}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+        dialect: org.hibernate.dialect.MySQLDialect
+
+# Configurações de Segurança & JWT
+security:
+  jwt:
+    secret-key: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+    expiration-ms: 86400000 # 24 horas
+  crypto:
+    # Pepper aplicado junto ao CPF antes do HMAC-SHA256 (cpf_hash_sha256). Trocar em produção via env var.
+    cpf-hash-pepper: ${CPF_HASH_PEPPER:nextrip-claude-dev-pepper-TROCAR-EM-PRODUCAO}
+    # Chave AES-256 (32 bytes / 44 chars em Base64) para cpf_encrypted. Gerar uma nova para produção e nunca versionar.
+    cpf-aes-key-base64: ${CPF_AES_KEY_BASE64:olc5Th11gV9DUR2d1BBf7jXmtK16mC7X/sP9+AE91so=}
+
+# Configurações de Rate Limiting
+rate-limiting:
+  ip-capacity: 60
+  user-capacity: 120
+  bot-capacity: 10
+
+# Chave de servico compartilhada com o microservico Baileys (Node.js) --
+# usada nos dois sentidos: o Bot manda essa chave em /api/integration/whatsapp/**
+# (nao e JWT, o bot nao e usuario nem motorista), e o Spring manda a mesma
+# chave quando chama o Bot (bot.service.url) para iniciar sessao/pegar o QR.
+# Trocar em producao e configurar o mesmo valor no .env do Bot/.
+integration:
+  whatsapp:
+    api-key: ${WHATSAPP_INTEGRATION_API_KEY:dev-integration-key-TROCAR-EM-PRODUCAO}
+
+# Microservico Baileys (Node.js) -- o Spring proxia inicio de sessao/QR/status
+# para ca, pra o frontend so precisar falar com uma API (esta) e o Node nao
+# precisar ficar exposto publicamente.
+bot:
+  service:
+    url: ${BOT_SERVICE_URL:http://localhost:3010}
