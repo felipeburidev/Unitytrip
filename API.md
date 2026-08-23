@@ -30,14 +30,15 @@ curl http://172.31.6.52:8080/ping
 
 ## 1. Autenticação
 
-O sistema tem **dois tipos de conta com login separado**, refletindo o modelo multi-tenant/marketplace:
+O sistema tem **três tipos de conta com login separado**, refletindo o modelo multi-tenant/marketplace:
 
 | Ator | Escopo | Endpoint de login |
 | :--- | :--- | :--- |
-| `usuarios` (staff de uma empresa, ou `SUPER_ADMIN` da plataforma) | tenant-scoped via `empresaId` (exceto `SUPER_ADMIN`) | `POST /api/auth/login` |
-| `motoristas` (marketplace universal, sem empresa fixa) | global, próprio login | `POST /api/motoristas/auth/login` |
+| `usuarios` (staff de uma empresa, ou `SUPER_ADMIN` da plataforma) | tenant-scoped via `empresaId` (exceto `SUPER_ADMIN`) | `POST /api/auth/login` (com senha) |
+| `motoristas` (marketplace universal, sem empresa fixa) | global, próprio login | `POST /api/motoristas/auth/login` (com senha) |
+| `pacientes` (custeado por uma empresa) | tenant-scoped via `empresaId` | `POST /api/pacientes/auth/login` (**sem senha** — CPF + data de nascimento, ver seção 5) |
 
-Ambos retornam o mesmo formato de resposta:
+Todos retornam o mesmo formato de resposta:
 
 ```json
 {
@@ -50,7 +51,7 @@ Ambos retornam o mesmo formato de resposta:
 }
 ```
 
-`perfil` e `empresaId` vêm `null` para login de motorista (`tipo: "MOTORISTA"`). O JWT carrega `tipo`, `perfil` e `empresaId` como claims — é isso que o filtro de segurança usa para aplicar o isolamento por tenant em cada request.
+`perfil` só é preenchido para login de usuário — vem `null` para motorista e paciente (`tipo: "MOTORISTA"` / `"PACIENTE"`). `empresaId` vem `null` só para motorista (universal); usuário (exceto `SUPER_ADMIN`) e paciente sempre têm empresa. O JWT carrega `tipo`, `perfil` e `empresaId` como claims — é isso que o filtro de segurança usa para aplicar o isolamento por tenant em cada request.
 
 ### `POST /api/auth/login` — login de usuário (staff/empresa)
 **Público.**
@@ -194,12 +195,16 @@ O motorista é uma conta **separada** de `usuario` — login próprio, token pr�
 | Método | Rota | Quem pode |
 | :--- | :--- | :--- |
 | `POST` | `/api/pacientes` | **Público** (portal web ou bot do WhatsApp) — entra como `PENDENTE_APROVACAO` |
+| `POST` | `/api/pacientes/auth/login` | **Público** — login do próprio paciente (ver abaixo) |
+| `GET` | `/api/pacientes/me` | Paciente autenticado — próprio cadastro |
 | `GET` | `/api/pacientes` | Usuário autenticado — só pacientes da própria empresa; `SUPER_ADMIN` vê todos |
 | `GET` | `/api/pacientes/{id}` | Usuário da mesma empresa do paciente, ou `SUPER_ADMIN` |
 | `PATCH` | `/api/pacientes/{id}/aprovar` | Usuário da mesma empresa do paciente, ou `SUPER_ADMIN` |
 | `PATCH` | `/api/pacientes/{id}/rejeitar` | Usuário da mesma empresa do paciente, ou `SUPER_ADMIN` (body opcional `{"motivo": "..."}`) |
 
 **`PacienteCreateRequest`:** `empresaId` (obrigatório — organização escolhida), `nomeCompleto`, `telefoneWhatsapp` (único), `cpf` (11 dígitos, nunca retornado em texto puro), `cartaoSus`, `dataNascimento`, `endereco`, `bairro`, `precisaAcompanhante`/`precisaCadeiraRodas`/`precisaMaca` (bool, opcionais), `observacoesMedicas` (opcional).
+
+**Login do paciente (`POST /api/pacientes/auth/login`)** não usa senha — é `{"cpf": "12345678901", "dataNascimento": "1990-05-10"}`, o mesmo padrão de portais de cidadão (ex.: gov.br). Retorna o `LoginResponse` de sempre com `tipo: "PACIENTE"` e `empresaId` preenchido (diferente do motorista, que não tem empresa). Erros: `401` se CPF ou data não baterem (mensagem genérica, não revela qual dos dois errou), `403` se o cadastro ainda não estiver `APROVADO`. `GET /api/pacientes/me` com esse token retorna o próprio `PacienteResponse`, igual ao que a equipe da empresa vê.
 
 **`PacienteResponse`** (o que volta em todas as rotas acima) traz todos esses campos de volta — `endereco`, `bairro`, `precisaAcompanhante`, `precisaCadeiraRodas`, `precisaMaca` e `observacoesMedicas` inclusos — mais `id`, `empresaId`, `cpfMascarado`, `cartaoSus`, `dataNascimento` e `statusCadastro`. Só o `cpf` em texto puro nunca volta (ver LGPD abaixo).
 

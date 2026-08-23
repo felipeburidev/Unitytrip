@@ -19,6 +19,12 @@ public class TenantGuard {
         }
     }
 
+    public void requirePaciente(AuthenticatedPrincipal principal) {
+        if (principal == null || !"PACIENTE".equals(principal.tipo())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Acao restrita a pacientes");
+        }
+    }
+
     public boolean isSuperAdmin(AuthenticatedPrincipal principal) {
         return principal != null && "USUARIO".equals(principal.tipo()) && "SUPER_ADMIN".equals(principal.perfil());
     }

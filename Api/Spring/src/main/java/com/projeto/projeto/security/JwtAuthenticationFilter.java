@@ -49,7 +49,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
             AuthenticatedPrincipal principal = new AuthenticatedPrincipal(id, tipo, perfil, empresaId);
 
-            String authorityName = "USUARIO".equals(tipo) ? "ROLE_" + perfil : "ROLE_MOTORISTA";
+            String authorityName = "USUARIO".equals(tipo) ? "ROLE_" + perfil : "ROLE_" + tipo;
             List<GrantedAuthority> authorities = List.of(new SimpleGrantedAuthority(authorityName));
 
             UsernamePasswordAuthenticationToken authentication =

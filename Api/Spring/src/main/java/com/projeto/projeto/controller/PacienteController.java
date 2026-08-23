@@ -93,6 +93,12 @@ public class PacienteController {
         return pacientes.stream().map(this::toResponse).toList();
     }
 
+    @GetMapping("/me")
+    public PacienteResponse me(@AuthenticationPrincipal AuthenticatedPrincipal principal) {
+        tenantGuard.requirePaciente(principal);
+        return toResponse(buscarOuFalhar(principal.id()));
+    }
+
     @GetMapping("/{id}")
     public PacienteResponse buscar(@PathVariable Long id, @AuthenticationPrincipal AuthenticatedPrincipal principal) {
         tenantGuard.requireUsuario(principal);
