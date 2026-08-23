@@ -1,0 +1,77 @@
+# Orquestra os 4 servicos do projeto: banco, API Spring, bot do WhatsApp
+# e frontend. Valores sensiveis vem do .env na raiz (ver .env.example) --
+# nunca commitar o .env de verdade.
+#
+# Uso:
+#   cp .env.example .env   # editar com valores reais
+#   docker compose up -d --build
+#
+# Portas publicadas no host (127.0.0.1) batem com o que o Nginx do sistema
+# (fora do Docker) espera fazer proxy: 58080 -> api, 580 -> front. O bot
+# (53010) nunca e exposto ao dominio publico, so o Spring fala com ele
+# internamente pela rede do Docker (http://bot:3010).
+
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
+      MYSQL_DATABASE: nextrip_claude
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./Api/Spring/src/main/resources/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${DB_PASSWORD}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./Api/Spring
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: nextrip_claude
+      DB_USERNAME: root
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      CPF_HASH_PEPPER: ${CPF_HASH_PEPPER}
+      CPF_AES_KEY_BASE64: ${CPF_AES_KEY_BASE64}
+      WHATSAPP_INTEGRATION_API_KEY: ${WHATSAPP_INTEGRATION_API_KEY}
+      BOT_SERVICE_URL: http://bot:3010
+    ports:
+      - "127.0.0.1:58080:8080"
+
+  bot:
+    build: ./Bot
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      PORT: 3010
+      SPRING_API_URL: http://api:8080
+      WHATSAPP_INTEGRATION_API_KEY: ${WHATSAPP_INTEGRATION_API_KEY}
+      AUTH_DIR: /app/auth
+      PORTAL_CADASTRO_URL: ${PORTAL_CADASTRO_URL}
+    volumes:
+      - bot_auth:/app/auth
+    ports:
+      - "127.0.0.1:53010:3010"
+
+  front:
+    build:
+      context: ./Front
+      args:
+        VITE_API_URL: ${VITE_API_URL}
+    restart: unless-stopped
+    ports:
+      - "580:80"
+
+volumes:
+  mysql_data:
+  bot_auth:
