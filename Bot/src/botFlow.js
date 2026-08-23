@@ -307,6 +307,16 @@ export async function tratarMensagem(sock, empresaId, msg) {
         return;
     }
 
+    if (status.status === 'REJEITADO') {
+        await enviar(sock, jid, `Ola, ${status.nome}. Seu cadastro nao foi aprovado. Entre em contato com a equipe para mais detalhes.`);
+        return;
+    }
+
+    if (status.status === 'BLOQUEADO') {
+        await enviar(sock, jid, `Ola, ${status.nome}. Seu acesso esta bloqueado no momento. Entre em contato com a equipe para mais detalhes.`);
+        return;
+    }
+
     if (status.status !== 'APROVADO') {
         await enviar(sock, jid, 'Nao foi possivel confirmar seu cadastro no momento. Entre em contato com a equipe.');
         return;

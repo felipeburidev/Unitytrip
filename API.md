@@ -148,6 +148,8 @@ curl -X POST http://localhost:8080/api/usuarios \
 
 **`MotoristaCreateRequest`:** `nome`, `email` (único), `senha` (min. 8), `cpf` (11 dígitos), `cnh`, `cnhCategoria`, `cnhValidade` (`YYYY-MM-DD`), `telefone`, `chavePix` (opcional — onde recebe o repasse por corrida).
 
+**`MotoristaResponse`** traz `id`, `nome`, `email`, `telefone`, `cnh`, `cnhCategoria`, `statusAprovacao`, `statusDisponibilidade` e também os dados do veículo vinculado — `veiculoPadraoId`, `veiculoPlaca`, `veiculoModelo`, `veiculoCapacidadePacientes` (todos `null` se o motorista ainda não cadastrou um veículo em `POST /api/veiculos`).
+
 Aprovação é **sempre pela plataforma** (`SUPER_ADMIN`), nunca por uma empresa — motorista não pertence a nenhum tenant.
 
 ```bash

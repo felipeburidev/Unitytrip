@@ -8,6 +8,10 @@ public record MotoristaResponse(
         String cnh,
         String cnhCategoria,
         String statusAprovacao,
-        String statusDisponibilidade
+        String statusDisponibilidade,
+        Long veiculoPadraoId,
+        String veiculoPlaca,
+        String veiculoModelo,
+        Integer veiculoCapacidadePacientes
 ) {
 }

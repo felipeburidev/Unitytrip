@@ -7,6 +7,7 @@ import com.projeto.projeto.dto.MotoristaResponse;
 import com.projeto.projeto.dto.ViagemResponse;
 import com.projeto.projeto.model.Atendimento;
 import com.projeto.projeto.model.Motorista;
+import com.projeto.projeto.model.Veiculo;
 import com.projeto.projeto.model.enums.MotoristaStatusAprovacao;
 import com.projeto.projeto.model.enums.MotoristaStatusDisponibilidade;
 import com.projeto.projeto.model.enums.StatusEmbarque;
@@ -156,6 +157,7 @@ public class MotoristaController {
     }
 
     private MotoristaResponse toResponse(Motorista motorista) {
+        Veiculo veiculo = motorista.getVeiculoPadrao();
         return new MotoristaResponse(
                 motorista.getId(),
                 motorista.getNome(),
@@ -164,7 +166,11 @@ public class MotoristaController {
                 motorista.getCnh(),
                 motorista.getCnhCategoria(),
                 motorista.getStatusAprovacao().name(),
-                motorista.getStatusDisponibilidade().name()
+                motorista.getStatusDisponibilidade().name(),
+                veiculo != null ? veiculo.getId() : null,
+                veiculo != null ? veiculo.getPlaca() : null,
+                veiculo != null ? veiculo.getModelo() : null,
+                veiculo != null ? veiculo.getCapacidadePacientes() : null
         );
     }
 }
