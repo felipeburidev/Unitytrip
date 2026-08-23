@@ -1,0 +1,10 @@
+export * from './client'
+export * from './auth'
+export * from './empresas'
+export * from './usuarios'
+export * from './motoristas'
+export * from './pacientes'
+export * from './catalogos'
+export * from './viagens'
+export * from './whatsapp'
+
