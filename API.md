@@ -158,6 +158,35 @@ curl -X POST http://localhost:8080/api/motoristas \
   -d '{"nome":"Carlos Andrade","email":"carlos.motorista@gmail.com","senha":"senhaforte123","cpf":"12345678901","cnh":"12345678900","cnhCategoria":"D","cnhValidade":"2028-01-01","telefone":"5575999998888","chavePix":"carlos.motorista@gmail.com"}'
 ```
 
+### Guia prático pro front: painel do motorista, funcional ponta a ponta
+
+O motorista é uma conta **separada** de `usuario` — login próprio, token próprio, nada de `empresaId`. É esse fluxo completo:
+
+**1. Cadastro e aprovação (antes de existir um painel)**
+- `POST /api/motoristas` (público, formulário de autocadastro) → entra como `PENDENTE_APROVACAO`. Não retorna token — o motorista não consegue logar ainda.
+- Só o `SUPER_ADMIN` aprova (`PATCH /api/motoristas/{id}/aprovar`), nunca uma empresa — motorista é universal, não pertence a nenhum tenant.
+- Tentar logar antes de aprovado dá `403` ("Cadastro de motorista ainda nao aprovado"). O front deve tratar esse erro especificamente com uma mensagem de "seu cadastro está em análise", não como credencial errada.
+
+**2. Login (`POST /api/motoristas/auth/login`, body `{email, senha}`)**
+- Mesmo formato de resposta do login de usuário (`LoginResponse`: `token`, `tipo`, `id`, `nome`, `perfil`, `empresaId`), mas `tipo` vem `"MOTORISTA"` e `perfil`/`empresaId` sempre `null` — o front usa o `tipo` do login pra decidir se guarda a sessão como "motorista" ou "usuário" e redirecionar pro painel certo.
+- Guarda o token do mesmo jeito (`Authorization: Bearer <token>`) — todas as rotas `/api/motoristas/me*` e `/api/viagens/**` do motorista usam esse token normal.
+
+**3. Sem veículo ainda? Manda pro cadastro de veículo antes do painel**
+- `GET /api/motoristas/me` — se `veiculoPadraoId` vier `null`, o motorista não tem veículo e **não pode receber viagens** (o agendamento automático só considera motoristas com veículo). O front deve bloquear a tela principal e mostrar só o formulário de cadastro de veículo até esse campo vir preenchido.
+- `POST /api/veiculos` (autenticado como motorista) — body `VeiculoCreateRequest`: `placa` (única), `modelo`, `marca`, `anoFabricacao`, `tipoVeiculo` (`CARRO_PASSEIO`\|`VAN`\|`MICRO_ONIBUS`\|`ONIBUS`\|`AMBULANCIA_ELETIVA`), `capacidadePacientes`, `capacidadeCadeirantes`/`capacidadeMacas` (opcionais, default 0), `possuiArCondicionado`/`possuiAcessibilidade` (opcionais). Cadastrar um veículo novo **substitui automaticamente** o `veiculoPadrao` do motorista — não precisa de uma chamada separada pra "vincular".
+
+**4. Tela principal do painel**
+- `GET /api/motoristas/me` pro cabeçalho (nome, veículo, `statusDisponibilidade`).
+- `GET /api/motoristas/me/viagens?data=YYYY-MM-DD` — **sem o parâmetro `data`, o backend usa hoje por padrão**. Se o front não deixar o motorista navegar entre dias, ele só vai ver a lista vazia sempre que não houver viagem hoje (não é bug, é o comportamento default). Recomendado: um seletor de data simples, começando em hoje.
+- `GET /api/motoristas/me/ganhos` pro card de "ganhos" — `quantidadeCorridas` + `valorTotal` (soma de `valorRepasseMotorista` de tudo que já foi `EMBARCADO` e validado por ele). Sem filtro de período por enquanto, é o total acumulado.
+
+**5. Dentro de uma viagem do dia**
+- Botão "Iniciar viagem" → `PATCH /api/viagens/{id}/iniciar`, só habilitado se `status === "PROGRAMADA"` (o backend rejeita com `409` fora disso, e também confere que a viagem é mesmo desse motorista — `403` senão).
+- `GET /api/viagens/{id}/passageiros` lista quem embarca — **`codigoEmbarque` sempre vem `null` aqui**, de propósito (o motorista não pode saber o código antes do paciente falar). Não trate isso como campo ausente/erro, é o comportamento esperado pra esse papel.
+- Pra cada passageiro, um campo onde o motorista digita o código que o paciente informou verbalmente → `PATCH /api/viagens/{id}/passageiros/{atendimentoId}/validar-embarque` com `{"codigo": "..."}`. Erros: `400` código errado (mostra "código inválido", nunca revela o certo), `409` passageiro não está em status apto pro embarque.
+- Botão "Marcar falta" por passageiro → `PATCH .../marcar-falta`, só funciona com a viagem `EM_ANDAMENTO` (ou seja, só depois de "Iniciar viagem" — antes disso o backend responde `409`, já que o motorista nem esteve no ponto de embarque ainda pra constatar ausência).
+- Botão "Finalizar viagem" → `PATCH /api/viagens/{id}/finalizar`, muda pra `CONCLUIDA`.
+
 ---
 
 ## 5. Pacientes (universal, mas custeado por uma empresa)
