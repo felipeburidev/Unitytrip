@@ -1,7 +1,7 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import { getErrorMessage } from '../utils/errors'
 
-export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://172.31.6.52:8080'
+export const API_BASE_URL = import.meta.env.VITE_API_URL || "";
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
