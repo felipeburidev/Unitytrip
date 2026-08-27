@@ -291,7 +291,9 @@ export async function tratarMensagem(sock, empresaId, msg) {
     const status = await statusPaciente(telefone, empresaId);
 
     if (status.status === 'NAO_CADASTRADO') {
-        await enviar(sock, jid, `Ola! Nao encontramos seu cadastro.\n\nFaca seu pre-cadastro acessando o link:\n${config.portalCadastroUrl}`);
+        await enviar(sock, jid,
+            'Ola! Nao encontramos seu cadastro. Faca seu pre-cadastro pelo portal: '
+            + `${config.portalCadastroUrl}?empresa=${empresaId}&tel=${telefone}`);
         return;
     }
 

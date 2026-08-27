@@ -19,16 +19,6 @@ export default defineConfig({
     port: 5173,
     allowedHosts: true,
     cors: true,
-    proxy: {
-      '/api': {
-        target: 'http://localhost:8080',
-        changeOrigin: true,
-      },
-      '/ping': {
-        target: 'http://localhost:8080',
-        changeOrigin: true,
-      },
-    },
   },
   preview: {
     host: '0.0.0.0',
